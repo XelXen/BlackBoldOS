@@ -1,0 +1,8 @@
+[package]
+name = "disk"
+version = "0.2.0"
+edition = "2021"
+description = "Makes and looks into BoldFS disk images, runs on the host"
+
+[dependencies]
+boldfs = { path = "../../crates/boldfs" }

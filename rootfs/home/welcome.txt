@@ -1,0 +1,4 @@
+Welcome to BlackBoldOS!
+
+This file lives on a real disk with a real filesystem. Change it, switch the
+machine off, and it is still there tomorrow.

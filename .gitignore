@@ -1,5 +1,6 @@
 /target
 /esp/
+/disk.img
 /esp_test/
 *.log
 serial.log

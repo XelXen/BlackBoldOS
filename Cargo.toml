@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "crates/*"]
+members = [".", "crates/*", "tools/*"]
 default-members = ["."]
 resolver = "2"
 
@@ -13,6 +13,7 @@ name = "blackboldos"
 path = "src/main.rs"
 
 [dependencies]
+boldfs = { path = "crates/boldfs" }
 term = { path = "crates/term" }
 
 [profile.dev]
