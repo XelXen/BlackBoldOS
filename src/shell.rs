@@ -77,7 +77,7 @@ fn read_line() -> Option<String> {
     let mut line = Vec::new();
     let mut buf = [0u8; 128];
     loop {
-        let len = tty::read(&mut buf)?;
+        let len = tty::read(&mut buf).ok()?;
         line.extend_from_slice(&buf[..len]);
         if len == 0 || line.ends_with(b"\n") {
             return Some(String::from_utf8_lossy(&line).into_owned());

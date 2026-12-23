@@ -2,10 +2,12 @@
 // ends show the same thing
 
 use crate::lock::{IrqLock, Lock};
-use crate::{screen, serial, time, wait};
+use crate::process::{self, wait};
+use crate::{screen, serial, time};
+use abi::Error;
 use alloc::format;
 use alloc::vec::Vec;
-use core::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 
 const INPUT: usize = 4096;
 
@@ -23,6 +25,9 @@ static RAW: AtomicBool = AtomicBool::new(false);
 
 /// ctrl-c was pressed and somebody should be told
 pub static INTERRUPT: AtomicBool = AtomicBool::new(false);
+
+/// ctrl-\, ends the program in front even if it wants every key for itself
+pub static END: AtomicBool = AtomicBool::new(false);
 
 // ---- output ----
 
@@ -52,6 +57,8 @@ pub fn input(bytes: &[u8]) {
         if *b == 3 && !RAW.load(Relaxed) {
             INTERRUPT.store(true, Relaxed);
             ring.read = ring.written; // what was typed before it doesn't count anymore
+        } else if *b == 0x1C {
+            END.store(true, Relaxed);
         } else if ring.written - ring.read < INPUT {
             let at = ring.written % INPUT;
             ring.bytes[at] = *b;
@@ -141,6 +148,21 @@ pub fn init() {
 
 // ---- input, for programs ----
 
+/// the programs that get the keys and ctrl-c
+static FOREGROUND: AtomicU32 = AtomicU32::new(0);
+
+pub fn set_foreground(group: u32) {
+    FOREGROUND.store(group, Relaxed);
+}
+
+pub fn in_front() -> bool {
+    process::current().is_none_or(|p| p.group == FOREGROUND.load(Relaxed))
+}
+
+pub fn foreground() -> u32 {
+    FOREGROUND.load(Relaxed)
+}
+
 pub fn set_raw(raw: bool) {
     if RAW.swap(raw, Relaxed) != raw {
         let mut line = LINE.lock();
@@ -223,9 +245,11 @@ impl Line {
     }
 }
 
-/// blocks until there is something. 0 means end of input, None that ctrl-c or
-/// something like it ended the wait
-pub fn read(buf: &mut [u8]) -> Option<usize> {
+/// blocks until there is something. 0 means end of input
+pub fn read(buf: &mut [u8]) -> Result<usize, Error> {
+    if !in_front() {
+        return Ok(0); // the keys are for someone else
+    }
     if RAW.load(Relaxed) {
         wait(has_input)?;
         let mut len = 0;
@@ -234,13 +258,13 @@ pub fn read(buf: &mut [u8]) -> Option<usize> {
             buf[len] = b;
             len += 1;
         }
-        return Some(len);
+        return Ok(len);
     }
     if LINE.lock().done.is_empty() {
         loop {
-            if wait(has_input).is_none() {
+            if let Err(e) = wait(has_input) {
                 LINE.lock().typed.clear();
-                return None;
+                return Err(e);
             }
             let Some(b) = next_byte() else { continue };
             let mut line = LINE.lock();
@@ -254,5 +278,5 @@ pub fn read(buf: &mut [u8]) -> Option<usize> {
     let len = line.done.len().min(buf.len());
     buf[..len].copy_from_slice(&line.done[..len]);
     line.done.drain(..len);
-    Some(len)
+    Ok(len)
 }

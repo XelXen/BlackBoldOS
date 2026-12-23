@@ -1,6 +1,8 @@
 // what is plugged in? the old way to ask, two ports for everything
 
 use crate::cpu::{inl, outl};
+use alloc::format;
+use alloc::string::String;
 use alloc::vec::Vec;
 
 #[derive(Clone, Copy)]
@@ -55,6 +57,29 @@ pub fn devices() -> Vec<Device> {
         }
     }
     found
+}
+
+pub fn describe() -> String {
+    let line = |d: &Device| {
+        let [class, subclass, _] = d.class;
+        let what = match (class, subclass) {
+            (0x01, 0x06) => "sata controller",
+            (0x01, 0x08) => "nvme disk",
+            (0x01, _) => "storage",
+            (0x02, _) => "network",
+            (0x03, _) => "graphics",
+            (0x04, _) => "sound",
+            (0x06, 0x00) => "host bridge",
+            (0x06, 0x01) => "isa bridge",
+            (0x06, 0x04) => "pci bridge",
+            (0x0C, 0x03) => "usb controller",
+            (0x0C, 0x05) => "smbus",
+            _ => "something else",
+        };
+        let (bus, slot, function) = (d.at >> 16, d.at >> 11 & 31, d.at >> 8 & 7);
+        format!("{bus:02x}:{slot:02x}.{function} {:04x}:{:04x} {what}\n", d.vendor, d.id)
+    };
+    devices().iter().map(line).collect()
 }
 
 impl Device {

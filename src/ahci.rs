@@ -187,7 +187,7 @@ impl Disk {
     }
 
     fn transfer(&self, command: u8, sector: u64, data: *mut u8, len: usize) -> Result<(), Broken> {
-        assert!(len % SECTOR == 0 && data as usize % 2 == 0);
+        assert!(len.is_multiple_of(SECTOR) && (data as usize).is_multiple_of(2));
         // one page less than there are pieces, the data may start in the middle of a page
         let most = (PIECES - 1) * PAGE;
         for at in (0..len).step_by(most) {

@@ -48,7 +48,6 @@ place!(".requests", FRAMEBUFFER: Request<Framebuffers> = Request::new(0x9d5827dc
 place!(".requests", RSDP: Request<Rsdp> = Request::new(0xc5e77b6b397e7b43, 0x27637845accdcf3c));
 place!(".requests", DATE: Request<Date> = Request::new(0x502746e184c088aa, 0xfbc5ec83e6327893));
 place!(".requests", TSC: Request<Tsc> = Request::new(0x10f2ee1d87d195e4, 0xf747a2b78f6ddb31));
-place!(".requests", CMDLINE: Request<Cmdline> = Request::new(0x4b161536e598651e, 0xb390ad4a2f1f303a));
 place!(".requests", BOOTLOADER: Request<Bootloader> = Request::new(0xf55038d8e2a1202f, 0x279426fcf5f59740));
 
 #[repr(C)]
@@ -131,18 +130,6 @@ pub struct Date {
 pub struct Tsc {
     revision: u64,
     pub hz: u64,
-}
-
-#[repr(C)]
-pub struct Cmdline {
-    revision: u64,
-    text: *const c_char,
-}
-
-impl Cmdline {
-    pub fn text(&self) -> &'static str {
-        string(self.text)
-    }
 }
 
 #[repr(C)]

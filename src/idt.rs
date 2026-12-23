@@ -1,7 +1,8 @@
 // interrupts and exceptions. all 256 vectors go through the same code, which
 // saves the registers and calls trap()
 
-use crate::{apic, cpu, gdt, keyboard, serial, time, tty};
+use crate::mem::paging;
+use crate::{apic, cpu, gdt, keyboard, process, serial, syscall, tty};
 use core::arch::{asm, global_asm};
 
 pub const TIMER: u8 = 0x20;
@@ -28,8 +29,8 @@ pub struct Frame {
     pub rcx: u64,
     pub rbx: u64,
     pub rax: u64,
-    /// address in the stub, tells us the vector
-    stub: u64,
+    /// address in the stub, tells us the vector. 0 for a syscall
+    pub stub: u64,
     pub error: u64,
     pub rip: u64,
     pub cs: u64,
@@ -53,6 +54,19 @@ global_asm!(
     "call trap_common",
     ".set vector, vector + 1",
     ".endr",
+    // programs come in here with the syscall instruction. it changes nothing but
+    // rcx and r11, so the rest of what an interrupt would push has to be done by hand
+    ".global syscall_entry",
+    "syscall_entry:",
+    "mov [rip + {program_stack}], rsp",
+    "mov rsp, [rip + {kernel_stack}]",
+    "push {user_data}",
+    "push qword ptr [rip + {program_stack}]",
+    "push r11",
+    "push {user_code}",
+    "push rcx",
+    "push 0",
+    "push 0",
     ".balign 16",
     "trap_common:",
     "push rax",
@@ -93,10 +107,20 @@ global_asm!(
     "add rsp, 16",
     "iretq",
     trap = sym trap,
+    program_stack = sym PROGRAM_STACK,
+    kernel_stack = sym KERNEL_STACK,
+    user_data = const gdt::USER_DATA,
+    user_code = const gdt::USER_CODE,
 );
+
+/// where syscalls continue, set for each program before it runs
+pub static mut KERNEL_STACK: u64 = 0;
+static mut PROGRAM_STACK: u64 = 0;
 
 extern "C" {
     static trap_stubs: u8;
+    pub fn trap_return();
+    pub fn syscall_entry();
 }
 
 #[repr(C, packed)]
@@ -141,11 +165,19 @@ impl Frame {
 }
 
 extern "C" fn trap(frame: &mut Frame) {
+    if frame.stub == 0 {
+        cpu::set_interrupts(true);
+        syscall::handle(frame);
+        process::check_end();
+        cpu::set_interrupts(false);
+        process::end_of_call();
+        return;
+    }
     match frame.vector() {
         3 if !frame.is_user() => {}
         TIMER => {
             apic::done();
-            time::tick();
+            process::tick(frame.is_user());
         }
         KEYBOARD => {
             keyboard::interrupt();
@@ -158,16 +190,24 @@ extern "C" fn trap(frame: &mut Frame) {
             apic::done();
         }
         SPURIOUS => {}
+        2 | 8 | 18 => exception(frame.vector(), frame),
+        vector @ 0..32 if frame.is_user() => process::exception(vector, frame),
         vector @ 0..32 => exception(vector, frame),
         vector => {
             log!("unexpected interrupt {vector:#x}");
             apic::done();
         }
     }
+    if frame.is_user() {
+        process::check_end();
+    }
 }
 
 fn exception(vector: u8, frame: &Frame) {
-    let addr = if vector == 14 { cpu::cr2() } else { 0 };
+    let addr = cpu::cr2();
+    if vector == 8 && paging::is_stack_guard(addr) {
+        panic!("the kernel ran out of stack\n{}", Registers(frame));
+    }
     panic!("{} in the kernel\n{}", describe(vector, frame, addr), Registers(frame));
 }
 
@@ -179,7 +219,7 @@ pub fn describe(vector: u8, frame: &Frame, addr: u64) -> alloc::string::String {
         2 => "nmi",
         3 => "breakpoint",
         6 => "invalid instruction",
-        8 => "double fault, probably out of stack",
+        8 => "double fault",
         12 => "stack fault",
         13 => "general protection fault",
         14 => {

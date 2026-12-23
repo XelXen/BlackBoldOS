@@ -6,6 +6,7 @@ use super::{frames, PAGE};
 use crate::cpu;
 use crate::lock::Lock;
 use alloc::vec::Vec;
+use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 pub const PRESENT: u64 = 1;
 pub const WRITE: u64 = 1 << 1;
@@ -25,6 +26,13 @@ struct Window {
     old_stacks: Vec<u64>,
 }
 
+static KERNEL_ROOT: AtomicU64 = AtomicU64::new(0);
+
+/// page tables without any program in them
+pub fn kernel_root() -> u64 {
+    KERNEL_ROOT.load(Relaxed)
+}
+
 static WINDOW: Lock<Window> = Lock::new(Window { next: 0, old_stacks: Vec::new() });
 
 pub fn table(phys: u64) -> &'static mut [u64; 512] {
@@ -39,7 +47,9 @@ fn index(addr: u64, level: u32) -> usize {
 pub fn init() {
     // the window gets its top level entry now. every program copies the upper half
     // of the top table, so what we put below later shows up in all of them
-    let top = table(cpu::cr3());
+    let root = cpu::cr3() & ADDRESS;
+    KERNEL_ROOT.store(root, Relaxed);
+    let top = table(root);
     let slot = (256..511).rev().find(|&i| top[i] == 0).expect("no room for the kernel window");
     top[slot] = frames::alloc_zeroed().expect("no memory") | PRESENT | WRITE;
     WINDOW.lock().next = 0xFFFF_0000_0000_0000 | (slot as u64) << 39;
@@ -86,7 +96,7 @@ fn mapped(addr: u64) -> bool {
 }
 
 fn map(addr: u64, phys: u64, flags: u64) {
-    let e = entry(cpu::cr3(), addr, true).expect("no memory for page tables");
+    let e = entry(kernel_root(), addr, true).expect("no memory for page tables");
     *e = phys | flags | PRESENT;
 }
 

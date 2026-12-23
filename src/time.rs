@@ -58,6 +58,3 @@ pub fn spin_ms(ms: u64) {
 pub fn start_ticking() {
     apic::start_timer(HZ);
 }
-
-/// from the timer interrupt. waking up the cpu is all it has to do
-pub fn tick() {}

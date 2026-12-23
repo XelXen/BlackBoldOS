@@ -1,6 +1,5 @@
 #![no_std]
 #![no_main]
-#![allow(dead_code)] // a few things wait for the programs that will use them
 
 extern crate alloc;
 
@@ -11,6 +10,8 @@ mod ahci;
 mod apic;
 mod cpu;
 mod disk;
+mod elf;
+mod files;
 mod gdt;
 mod idt;
 mod keyboard;
@@ -18,9 +19,11 @@ mod limine;
 mod lock;
 mod mem;
 mod pci;
+mod process;
 mod screen;
 mod serial;
 mod shell;
+mod syscall;
 mod time;
 mod tty;
 
@@ -50,6 +53,10 @@ extern "C" fn main() -> ! {
     if !limine::supported() {
         println!("limine: this bootloader is older than we'd like");
     }
+    if let Some(loader) = limine::BOOTLOADER.get() {
+        let (name, version) = loader.name();
+        log!("started by {name} {version}");
+    }
     let (free, _) = mem::frames::stats();
     println!("memory ok, {} MiB free", free * mem::PAGE / (1024 * 1024));
     screen::init();
@@ -62,24 +69,22 @@ extern "C" fn main() -> ! {
     cpu::set_interrupts(true);
     disk::init();
     tty::init();
-    shell::run()
+    syscall::init();
+    process::run()
 }
 
-/// sleep until `ready` says yes
-pub fn wait(ready: impl Fn() -> bool) -> Option<()> {
-    loop {
-        tty::refresh();
-        disk::refresh();
-        if tty::INTERRUPT.swap(false, Relaxed) {
-            return None;
-        }
-        cpu::set_interrupts(false);
-        if ready() {
-            cpu::set_interrupts(true);
-            return Some(());
-        }
-        cpu::sleep();
+/// small things that have to happen now and then. called when no program is running
+/// and the kernel is not in the middle of something
+fn housekeeping() {
+    let front = tty::foreground();
+    if front != 0 && tty::INTERRUPT.swap(false, Relaxed) {
+        process::interrupt(front);
     }
+    if tty::END.swap(false, Relaxed) {
+        process::end_group(front);
+    }
+    tty::refresh();
+    disk::refresh();
 }
 
 #[panic_handler]
