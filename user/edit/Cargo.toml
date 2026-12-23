@@ -1,0 +1,17 @@
+[package]
+name = "edit"
+version = "0.2.0"
+edition = "2021"
+description = "The text editor of BlackBoldOS"
+
+# runs only on BlackBoldOS, the tests are all in the library
+[[bin]]
+name = "edit"
+test = false
+
+[dependencies]
+crisp = { path = "../crisp" }
+rt = { path = "../rt" }
+
+[dev-dependencies]
+term = { path = "../../crates/term" }

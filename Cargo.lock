@@ -34,6 +34,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "edit"
+version = "0.2.0"
+dependencies = [
+ "crisp",
+ "rt",
+ "term",
+]
+
+[[package]]
 name = "rt"
 version = "0.2.0"
 dependencies = [

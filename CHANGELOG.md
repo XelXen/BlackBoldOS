@@ -19,6 +19,7 @@
 - about 45 small commands, one file each in `user/tools/src/bin`. `help` shows the comment at the top of that file
 - ctrl-c stops the program in front, `ctrl-\` even one that wants to have every key
 - `crisp`: the whole [Crisp](https://github.com/XelXen/crisp) language, with the same tests as the version in Go. `crisp` alone is a prompt, `hello.crisp` runs the file
+- `edit`: text editor with colors, selections, undo, find and replace, several files. F5 runs a crisp program and goes to the line of a mistake
 - the old shell in the kernel is still there for when the disk is broken
 - `tools/disk` makes disk images on the host and looks into them, `scripts/build.py` uses it for `disk.img`
 - `scripts/smoke.py` waits for answers instead of sleeping, one machine per test, several at once: 7 s instead of 16
