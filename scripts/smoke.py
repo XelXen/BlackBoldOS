@@ -1,137 +1,109 @@
 #!/usr/bin/env python3
-"""Smoke test: build, boot in QEMU, check banner + shell commands over serial."""
-import pathlib, shutil, subprocess, sys, time, re, os
+"""Smoke test: build, boot in QEMU, type commands and check what comes back.
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
-ESP = ROOT / "esp"
-SERIAL_LOG = ROOT / "serial.log"
+    python scripts/smoke.py [--no-build] [name of a test ...]
 
-def find_qemu():
-    cands = [
-        os.environ.get("QEMU"),
-        r"C:\Program Files\qemu\qemu-system-x86_64.exe",
-        "qemu-system-x86_64",
-        "qemu-system-x86_64.exe",
-    ]
-    for c in cands:
-        if not c:
-            continue
-        p = shutil.which(c) if not pathlib.Path(c).exists() else c
-        if p and pathlib.Path(p).exists() or shutil.which(str(c)):
-            return p if pathlib.Path(str(p or c)).exists() else shutil.which(str(c))
-    # fallback to PATH lookup
-    q = shutil.which("qemu-system-x86_64")
-    if q:
-        return q
-    print("qemu not found")
-    sys.exit(1)
+Every test gets its own machine. Several run at the same time.
+"""
+import argparse, concurrent.futures, sys, time, traceback
 
-def find_ovmf_code():
-    cands = [
-        ROOT / "ovmf" / "ovmf-code-x86_64.fd",
-        pathlib.Path(r"C:\Program Files\qemu\share\edk2-x86_64-code.fd"),
-        pathlib.Path("/usr/share/OVMF/OVMF_CODE.fd"),
-        pathlib.Path("/usr/share/edk2/ovmf/OVMF_CODE.fd"),
-        pathlib.Path("/usr/share/qemu/OVMF_CODE.fd"),
-    ]
-    for c in cands:
-        if c and c.exists():
-            return str(c)
-    print("OVMF code not found, tried:", cands)
-    sys.exit(1)
+import build, vm
 
-def build():
-    import build as b
-    # reuse build.py logic
-    r = subprocess.run([sys.executable, "scripts/build.py"], cwd=ROOT)
-    if r.returncode != 0:
-        print("build failed")
-        sys.exit(1)
+TESTS = {}
 
-def send_slow(proc, s, delay=0.015):
-    for ch in s:
-        proc.stdin.write(ch)
-        proc.stdin.flush()
-        time.sleep(delay)
-    time.sleep(0.4)
+
+def test(f):
+    TESTS[f.__name__] = f
+    return f
+
+
+def boot(m):
+    m.wait_for("boot ok", 30)
+    m.wait_for("idt ok")
+    m.wait_for("> ")
+
+
+@test
+def commands(m):
+    boot(m)
+    assert "commands:" in m.run("help")
+    assert "smoke-ok" in m.run("echo smoke-ok")
+    assert "BlackBoldOS v" in m.run("version")
+    assert "minimal" in m.run("about")
+    assert "usable total" in m.run("mem")
+    assert "unknown command: nope" in m.run("nope")
+    assert m.run("").strip() == ""
+
+
+@test
+def line_input(m):
+    boot(m)
+    assert m.run("echo abc\x7fX") == "abX\n"
+    assert m.run("echo a\x1b[Db") == "ab\n"  # arrow keys do nothing here
+    m.send("echo gone\x03")
+    m.wait_for("> ")
+    long = "x" * 300
+    assert m.run("echo " + long) == long + "\n"
+    # used to lose bytes: 2000 of them as fast as the line can take it
+    m.send("echo one more line\r" * 100)
+    for _ in range(100):
+        assert "one more line" in m.wait_for("\n> ")
+
+
+@test
+def keyboard(m):
+    boot(m)
+    m.keys("e", "c", "h", "o", "spc", "shift-h", "i", "shift-1", "x", "backspace", "ret")
+    assert "\nHi!\n" in m.wait_for("\n> ")
+
+
+@test
+def power_off(m):
+    boot(m)
+    m.send("halt\r")
+    assert m.exited(), "still running"
+
+
+@test
+def panic_message(m):
+    boot(m)
+    m.send("panic\r")
+    m.wait_for("PANIC")
+    m.wait_for("you asked for it")
+
+
+def run(name, accel):
+    start = time.time()
+    try:
+        with vm.Machine(accel=accel) as m:
+            TESTS[name](m)
+        result = None
+    except Exception:
+        result = traceback.format_exc()
+    return name, accel, time.time() - start, result
+
 
 def main():
-    build()
-    qemu = find_qemu()
-    code = find_ovmf_code()
-    print(f"qemu: {qemu}\novmf: {code}")
-    if SERIAL_LOG.exists():
-        SERIAL_LOG.unlink()
-    cmd = [
-        qemu, "-M", "q35",
-        "-drive", f"if=pflash,unit=0,format=raw,file={code},readonly=on",
-        "-drive", "format=raw,file=fat:rw:esp",
-        "-serial", "stdio",
-        "-display", "none",
-        "-no-reboot", "-m", "512",
-    ]
-    print("+", " ".join(cmd))
-    p = subprocess.Popen(cmd, cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                         stderr=subprocess.STDOUT, text=True, bufsize=0)
-    import threading
-    chunks = []
-    def reader():
-        try:
-            while True:
-                c = p.stdout.read(1)
-                if not c:
-                    break
-                chunks.append(c)
-        except Exception:
-            pass
-    t = threading.Thread(target=reader, daemon=True)
-    t.start()
-    time.sleep(5)
-    checks = []
-    def check(name, cond):
-        print(f"{'PASS' if cond else 'FAIL'}: {name}")
-        checks.append(cond)
+    p = argparse.ArgumentParser()
+    p.add_argument("--no-build", action="store_true")
+    p.add_argument("--accel", help="only this one, default is the fast one plus tcg")
+    p.add_argument("tests", nargs="*", metavar="test", help=", ".join(TESTS))
+    args = p.parse_args()
+    if not args.no_build:
+        build.build()
+    failed = 0
+    with concurrent.futures.ThreadPoolExecutor(6) as pool:
+        accels = [args.accel] if args.accel else vm.accelerators()
+        jobs = [pool.submit(run, t, a) for t in args.tests or TESTS for a in accels]
+        for job in concurrent.futures.as_completed(jobs):
+            name, accel, seconds, error = job.result()
+            print(f"{'FAIL' if error else 'PASS'}: {name} on {accel}, {seconds:.1f} s", flush=True)
+            if error:
+                failed += 1
+                print("    " + error.replace("\n", "\n    "), flush=True)
+    print(f"SMOKE {'FAIL' if failed else 'PASS'}, {len(jobs) - failed} of {len(jobs)}")
+    return bool(failed)
 
-    # wait for prompt
-    time.sleep(1)
-    send_slow(p, "help\n")
-    send_slow(p, "echo smoke-ok\n")
-    send_slow(p, "version\n")
-    send_slow(p, "about\n")
-    send_slow(p, "mem\n")
-    send_slow(p, "\n")  # empty line should not crash
-    send_slow(p, "echo " + "A"*150 + "\n")  # long line truncation
-    time.sleep(1)
-    p.terminate()
-    try:
-        p.wait(timeout=5)
-    except Exception:
-        p.kill()
-    time.sleep(0.5)
-    out = "".join(chunks)
-    SERIAL_LOG.write_text(out, errors="ignore")
-    clean = re.sub(r"\x1b\[[0-9;=?]*[A-Za-z]", "", out)
-    # print tail for debug
-    idx = clean.find("BlackBoldOS")
-    print("--- serial tail ---")
-    print(clean[idx:idx+5000][-5000:] if idx != -1 else clean[-4000:])
-    print("-------------------")
-    check("banner BlackBoldOS", "BlackBoldOS" in clean)
-    check("boot ok", "boot ok" in clean)
-    check("idt ok", "idt ok" in clean)
-    check("help lists", "commands:" in clean and "help" in clean)
-    check("echo smoke-ok", "smoke-ok" in clean)
-    check("version", "v0.1" in clean)
-    check("about", "freestanding" in clean or "minimal" in clean)
-    check("mem entries", "memmap" in clean and "usable total" in clean)
-    check("empty line survived (still prompted)", clean.count("> ") >= 4)
-    # long line should be truncated to 128, not crash; we sent 150 A's, expect at least 100 back
-    check("long line truncated, no crash", clean.count("A") >= 100)
-    if all(checks):
-        print("SMOKE PASS")
-        return 0
-    print("SMOKE FAIL")
-    return 1
 
 if __name__ == "__main__":
     sys.exit(main())
