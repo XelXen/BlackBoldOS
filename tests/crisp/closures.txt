@@ -1,0 +1,96 @@
+=== capture
+fn outer(x) { fn inner(y) { return x + y; } return inner; }
+let f = outer(10);
+let g = outer(20);
+print(f(5), g(5), outer(1)(2));
+---
+15 25 3
+=== one shared scope per call
+fn counter() {
+  let n = 0;
+  fn inc() { n = n + 1; return n; }
+  fn get() { return n; }
+  return [inc, get];
+}
+let a = counter();
+let b = counter();
+a[0](); a[0](); b[0]();
+print(a[1](), b[1]());
+---
+2 1
+=== functions made in a loop see the same variable
+let fs = [];
+fn make() {
+  let i = 0;
+  while (i < 3) { push(fs, fn() { return i; }); i = i + 1; }
+}
+make();
+print(fs[0](), fs[1](), fs[2]());
+---
+3 3 3
+=== three levels deep
+fn a(x) {
+  return fn(y) {
+    return fn(z) { x = x + 1; return x * 100 + y * 10 + z; };
+  };
+}
+let f = a(1)(2);
+print(f(3), f(4));
+---
+223 324
+=== a captured variable that is defined later
+fn f() {
+  fn show() { return later; }
+  let later = "ok";
+  return show();
+}
+print(f());
+---
+ok
+=== a captured name falls back to the global until it is defined
+let v = "global";
+fn f() {
+  fn show() { return v; }
+  let before = show();
+  let v = "local";
+  return before + " " + show();
+}
+print(f());
+---
+global local
+=== inner functions can create outer variables only by assignment to existing ones
+let made = "no";
+fn f() {
+  fn set() { made = "yes"; fresh = 1; return fresh; }
+  return set();
+}
+print(f(), made);
+---
+1 yes
+=== functions as values
+fn twice(f, x) { return f(f(x)); }
+print(twice(fn(n) { n * n }, 3), twice(fn(s) { s + "!" }, "hi"));
+fn compose(f, g) { return fn(x) { return f(g(x)); }; }
+print(compose(str, abs)(-4) + "x");
+print((fn(a, b) { a - b })(9, 4));
+---
+81 hi!!
+4x
+5
+=== function equality is identity
+fn f() { 1 }
+let g = f;
+fn make() { return fn() { 1 }; }
+print(f == g, f == fn() { 1 }, make() == make(), f != g, f == 1);
+print(type(f), type(print));
+---
+true false false false false
+FUNCTION BUILTIN
+=== recursion through a captured name
+fn wrap() {
+  fn fact(n) { if (n < 2) { return 1; } return n * fact(n - 1); }
+  return fact(10);
+}
+print(wrap());
+---
+3628800

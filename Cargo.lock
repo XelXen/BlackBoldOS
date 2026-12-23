@@ -20,6 +20,13 @@ name = "boldfs"
 version = "0.2.0"
 
 [[package]]
+name = "crisp"
+version = "0.2.0"
+dependencies = [
+ "rt",
+]
+
+[[package]]
 name = "disk"
 version = "0.2.0"
 dependencies = [

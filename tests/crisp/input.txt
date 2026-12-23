@@ -1,0 +1,30 @@
+=== lines until the end
+<<< first
+<<< second line
+let a = input();
+let b = input("? ");
+print(a + "|" + b);
+print(input());
+---
+? first|second line
+nil
+=== reading numbers
+<<< 3
+<<< 4
+print(num(input()) * num(input()));
+---
+12
+=== sum until the input ends
+<<< 10
+<<< 20
+<<< 
+<<< 12
+let total = 0;
+while (true) {
+  let line = input();
+  if (line == nil) { break; }
+  if (line != "") { total = total + num(line); }
+}
+print(total);
+---
+42

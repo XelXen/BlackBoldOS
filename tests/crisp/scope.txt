@@ -1,0 +1,97 @@
+=== let shadows, assignment reaches out
+let x = 1;
+fn f() { let x = 2; return x; }
+fn g() { x = 99; }
+print(f(), x);
+g();
+print(x);
+---
+2 1
+99
+=== assignment without any let makes a local
+fn f() { y = 5; return y; }
+print(f());
+z = 6;
+print(z);
+---
+5
+6
+=== which binding an assignment hits depends on what exists by then
+let x = 1;
+fn f(early, v) {
+  if (early) { let x = 0; }
+  x = v;
+  return x;
+}
+print(f(true, 5), x);
+print(f(false, 6), x);
+---
+5 1
+6 6
+=== reads see the outer one until the local exists
+let x = "outer";
+fn f() {
+  let seen = x;
+  let x = "inner";
+  return seen + " " + x;
+}
+print(f(), x);
+---
+outer inner outer
+=== blocks do not make scopes
+fn f() {
+  if (true) { let y = 7; }
+  while (true) { let z = 8; break; }
+  { let w = 9; }
+  return y + z + w;
+}
+print(f());
+---
+24
+=== each call has its own variables
+fn f(n) { let mine = n; if (n > 0) { f(n - 1); } return mine; }
+print(f(5));
+---
+5
+=== mutual recursion
+fn even(n) { if (n == 0) { return true; } return odd(n - 1); }
+fn odd(n) { if (n == 0) { return false; } return even(n - 1); }
+print(even(10), odd(7), even(7));
+---
+true true false
+=== functions can be replaced
+fn f() { return 1; }
+fn g() { return f(); }
+print(g());
+fn f() { return 2; }
+print(g());
+f = fn() { return 3; };
+print(g());
+---
+1
+2
+3
+=== builtins can be shadowed but not changed
+fn f(len) { return len + 1; }
+print(f(4), len("abc"));
+fn g() { min = 3; return min; }
+print(g(), min(5, 4));
+let max = 10;
+print(max);
+let p = print;
+p("aliased", p == print, print == len);
+---
+5 3
+3 4
+10
+aliased true false
+=== duplicate parameters: the last one wins
+fn f(a, a) { return a; }
+print(f(1, 2));
+---
+2
+=== parameters are plain variables
+fn f(a, b) { a = a + b; let b = a * 2; return b; }
+print(f(1, 2));
+---
+6

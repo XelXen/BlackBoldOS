@@ -1,0 +1,13 @@
+[package]
+name = "crisp"
+version = "0.2.0"
+edition = "2021"
+description = "Crisp for BlackBoldOS, a port of https://github.com/XelXen/crisp"
+
+# runs only on BlackBoldOS, the tests are all in the library
+[[bin]]
+name = "crisp"
+test = false
+
+[dependencies]
+rt = { path = "../rt" }
