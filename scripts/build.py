@@ -5,6 +5,8 @@ An existing disk.img keeps its files, only the programs that come with BlackBold
 and their help pages are replaced."""
 import functools, json, os, pathlib, shutil, subprocess, sys, tarfile, urllib.request
 
+import vm
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TARGET = pathlib.Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target"))
 ESP = ROOT / "esp"
@@ -59,12 +61,13 @@ def programs():
 
 
 def make_esp():
+    kernel = next(path for _, crate, _, path in programs() if crate == ROOT)
+    ensure_limine()
     if ESP.exists():
         shutil.rmtree(ESP)
     (ESP / "EFI" / "BOOT").mkdir(parents=True)
     (ESP / "boot" / "limine").mkdir(parents=True)
     shutil.copy(BOOTX64, ESP / "EFI" / "BOOT" / "BOOTX64.EFI")
-    kernel = next(path for _, crate, _, path in programs() if crate == ROOT)
     shutil.copy(kernel, ESP / "boot" / "blackboldos.elf")
     shutil.copy(ROOT / "limine.conf", ESP / "boot" / "limine" / "limine.conf")
 
@@ -100,8 +103,7 @@ def make_disk(path=DISK, tests=False):
 
 
 def build():
-    programs()
-    ensure_limine()
+    vm.check_free(DISK)
     make_esp()
     make_disk()
 

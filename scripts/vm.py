@@ -34,8 +34,18 @@ def accelerators():
     return [best, "tcg"] if best else ["tcg"]
 
 
+def check_free(disk):
+    """two machines on one disk would ruin it, and so would writing to it from here.
+    qemu only notices that on other systems"""
+    if os.name == "nt" and disk.exists():
+        try:
+            os.rename(disk, disk)
+        except PermissionError:
+            sys.exit(f"{disk.name} is in use, switch that machine off first")
+
+
 def command(esp, disk=None, accel=None, memory=512):
-    cmd = [find_qemu(), "-M", "q35", "-m", str(memory)]
+    cmd = [find_qemu(), "-name", "BlackBoldOS", "-M", "q35", "-m", str(memory)]
     for a in [accel] if accel else accelerators():
         cmd += ["-accel", a]
     cmd += ["-drive", f"if=pflash,unit=0,format=raw,file={find_ovmf()},readonly=on"]

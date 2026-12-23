@@ -374,7 +374,7 @@ def main():
     p.add_argument("tests", nargs="*", metavar="test", help=", ".join(TESTS))
     args = p.parse_args()
     if not args.no_build:
-        build.build()
+        build.make_esp()
     folder = tempfile.TemporaryDirectory(prefix="blackbold-")
     template = pathlib.Path(folder.name) / "disk.img"  # not the user's one
     build.make_disk(template, tests=True)
