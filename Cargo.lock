@@ -35,5 +35,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "sh"
+version = "0.2.0"
+dependencies = [
+ "rt",
+]
+
+[[package]]
 name = "term"
 version = "0.2.0"

@@ -1,0 +1,13 @@
+[package]
+name = "sh"
+version = "0.2.0"
+edition = "2021"
+description = "The shell of BlackBoldOS"
+
+# runs only on BlackBoldOS, the tests are all in the library
+[[bin]]
+name = "sh"
+test = false
+
+[dependencies]
+rt = { path = "../rt" }
