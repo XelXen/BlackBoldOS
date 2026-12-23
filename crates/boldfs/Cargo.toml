@@ -1,0 +1,5 @@
+[package]
+name = "boldfs"
+version = "0.2.0"
+edition = "2021"
+description = "BoldFS, the crash-safe filesystem of BlackBoldOS"

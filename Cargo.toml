@@ -1,3 +1,8 @@
+[workspace]
+members = [".", "crates/*"]
+default-members = ["."]
+resolver = "2"
+
 [package]
 name = "blackboldos"
 version = "0.1.0"
@@ -12,3 +17,7 @@ panic = "abort"
 
 [profile.release]
 panic = "abort"
+
+# tests cut the power thousands of times, so make them fast but keep the overflow checks
+[profile.test]
+opt-level = 3
