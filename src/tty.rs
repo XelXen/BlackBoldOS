@@ -152,6 +152,15 @@ fn serial_input(b: u8) {
     }
 }
 
+/// the answer didn't come, so what looked like the start of it was the escape key
+fn stop_waiting() {
+    let mut q = QUESTION.lock();
+    if q.len > 0 && time::now() > q.until {
+        let len = core::mem::take(&mut q.len);
+        input(&q.answer[..len]);
+    }
+}
+
 static RESIZED: AtomicBool = AtomicBool::new(false);
 
 /// letters per line and lines, so that it fits on both ends
@@ -166,6 +175,7 @@ pub fn size() -> (usize, usize) {
 // ---- for the kernel's idle moments ----
 
 pub fn refresh() {
+    stop_waiting();
     listen_again();
     if RESIZED.swap(false, Relaxed) {
         let (cols, rows) = size();

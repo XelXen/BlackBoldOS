@@ -73,6 +73,11 @@ def typing(m):
     m.send("echo " + "x" * 300 + "\r")
     m.wait_for("\n" + "x" * 300 + "\n")
     m.wait_for("/home> ")
+    # a lone escape is a key too, even if it could be the start of an arrow key or of
+    # the answer that the kernel is waiting for at the start
+    for keys, shows in ("edit\r", "undo"), ("\x06", "find:"), ("\x1b", "undo"), ("\x11", "/home> "):
+        m.send(keys)
+        m.wait_for(shows)
     # used to lose bytes: 2000 of them as fast as the line can take it
     m.send("echo one more line\r" * 100)
     for _ in range(100):
