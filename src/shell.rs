@@ -1,92 +1,61 @@
-// tiny shell
+// tiny shell inside the kernel, for when there is no disk with a real one
 
-use crate::{console, println, print};
-
-fn parse_line(line: &[u8]) -> (&str, &str) {
-    // trim leading spaces
-    let mut start = 0;
-    while start < line.len() && (line[start] == b' ' || line[start] == b'\t') {
-        start += 1;
-    }
-    let line = &line[start..];
-    // split at first space
-    let mut split = 0;
-    while split < line.len() && line[split] != b' ' && line[split] != b'\t' {
-        split += 1;
-    }
-    let cmd = core::str::from_utf8(&line[..split]).unwrap_or("");
-    let mut rest_start = split;
-    while rest_start < line.len() && (line[rest_start] == b' ' || line[rest_start] == b'\t') {
-        rest_start += 1;
-    }
-    let rest = core::str::from_utf8(&line[rest_start..]).unwrap_or("");
-    (cmd, rest)
-}
+use crate::{acpi, cpu, mem, screen, time, tty, VERSION};
+use alloc::string::String;
+use alloc::vec::Vec;
 
 pub fn run() -> ! {
     println!("type 'help' for commands");
-    let mut buf = [0u8; 128];
     loop {
         print!("> ");
-        let len = unsafe { console::read_line(&mut buf) };
-        if len == 0 {
+        let Some(line) = read_line() else {
+            println!();
             continue;
-        }
-        let line = &buf[..len];
-        let (cmd, rest) = parse_line(line);
+        };
+        let line = line.trim();
+        let (cmd, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
         match cmd {
             "help" => {
-                println!("commands: help, echo, about, version, mem, clear, halt, reboot");
+                println!(
+                    "commands: help, echo, about, version, mem, clear, halt, reboot, uptime, screen, log"
+                )
             }
-            "echo" => {
-                println!("{}", rest);
-            }
-            "about" => {
-                println!("BlackBoldOS - minimal freestanding OS, Limine + serial shell");
-            }
-            "version" => {
-                println!("BlackBoldOS v0.1");
-            }
-            "mem" => {
-                crate::mem::dump();
-            }
-            "clear" => {
-                // ANSI clear, works on qemu stdio + most serial terms
-                crate::print!("\x1b[2J\x1b[H");
-            }
-            "halt" => {
-                println!("halting...");
-                unsafe {
-                    core::arch::asm!("cli");
-                    loop {
-                        core::arch::asm!("hlt");
-                    }
-                }
-            }
+            "echo" => println!("{}", rest.trim_start()),
+            "about" => println!("BlackBoldOS - minimal freestanding OS, this is its rescue shell"),
+            "version" => println!("BlackBoldOS v{VERSION}"),
+            "mem" => print!("{}", mem::report()),
+            "clear" => print!("\x1b[2J\x1b[H"),
+            "uptime" => println!("{} s", time::now() / 1_000_000_000),
+            "screen" => print!("{}", screen::describe()),
+            "log" => print!("{}", crate::log::text()),
+            "panic" => panic!("you asked for it"),
+            "halt" => halt(),
             "reboot" => {
-                println!("rebooting via 8042...");
-                unsafe {
-                    use core::arch::asm;
-                    // try ps/2 controller reset, works on qemu. real hw untested.
-                    asm!(
-                        "mov dx, 0x64",
-                        "mov al, 0xFE",
-                        "out dx, al",
-                        out("dx") _,
-                        out("al") _,
-                    );
-                    // fallback: triple fault via bad idt?
-                    // if still here, halt
-                    asm!("cli");
-                    loop {
-                        asm!("hlt");
-                    }
-                }
+                println!("rebooting...");
+                acpi::reboot();
             }
             "" => {}
-            _ => {
-                println!("unknown command: {}", cmd);
-            }
+            _ => println!("unknown command: {cmd}"),
         }
     }
+}
+
+/// None after ctrl-c
+fn read_line() -> Option<String> {
+    let mut line = Vec::new();
+    let mut buf = [0u8; 128];
+    loop {
+        let len = tty::read(&mut buf)?;
+        line.extend_from_slice(&buf[..len]);
+        if len == 0 || line.ends_with(b"\n") {
+            return Some(String::from_utf8_lossy(&line).into_owned());
+        }
+    }
+}
+
+pub fn halt() -> ! {
+    println!("halting...");
+    acpi::power_off();
+    println!("this machine doesn't switch itself off, you can do it now");
+    cpu::stop()
 }

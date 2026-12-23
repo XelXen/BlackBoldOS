@@ -1,91 +1,220 @@
-// idt, stable-compatible (no x86-interrupt ABI)
+// interrupts and exceptions. all 256 vectors go through the same code, which
+// saves the registers and calls trap()
 
-use core::arch::asm;
+use crate::{apic, cpu, gdt, keyboard, serial, time, tty};
+use core::arch::{asm, global_asm};
 
-#[repr(C, packed)]
-#[derive(Clone, Copy)]
-struct IdtEntry {
-    offset_low: u16,
-    selector: u16,
-    ist: u8,
-    type_attr: u8,
-    offset_mid: u16,
-    offset_high: u32,
-    zero: u32,
+pub const TIMER: u8 = 0x20;
+pub const KEYBOARD: u8 = 0x21;
+pub const SERIAL: u8 = 0x24;
+pub const SPURIOUS: u8 = 0xFF;
+
+/// everything the interrupted code had in its registers, as pushed on the stack
+#[repr(C)]
+#[derive(Clone, Default)]
+pub struct Frame {
+    pub r15: u64,
+    pub r14: u64,
+    pub r13: u64,
+    pub r12: u64,
+    pub r11: u64,
+    pub r10: u64,
+    pub r9: u64,
+    pub r8: u64,
+    pub rbp: u64,
+    pub rdi: u64,
+    pub rsi: u64,
+    pub rdx: u64,
+    pub rcx: u64,
+    pub rbx: u64,
+    pub rax: u64,
+    /// address in the stub, tells us the vector
+    stub: u64,
+    pub error: u64,
+    pub rip: u64,
+    pub cs: u64,
+    pub flags: u64,
+    pub rsp: u64,
+    pub ss: u64,
+}
+
+// one 16 byte stub per vector. the cpu pushes an error code only for some, the
+// others push a zero. the call leaves the stub's address on the stack
+global_asm!(
+    ".balign 16",
+    ".global trap_stubs",
+    "trap_stubs:",
+    ".set vector, 0",
+    ".rept 256",
+    ".balign 16",
+    ".if !(vector == 8 || (vector >= 10 && vector <= 14) || vector == 17 || vector == 21 || vector == 29 || vector == 30)",
+    "push 0",
+    ".endif",
+    "call trap_common",
+    ".set vector, vector + 1",
+    ".endr",
+    ".balign 16",
+    "trap_common:",
+    "push rax",
+    "push rbx",
+    "push rcx",
+    "push rdx",
+    "push rsi",
+    "push rdi",
+    "push rbp",
+    "push r8",
+    "push r9",
+    "push r10",
+    "push r11",
+    "push r12",
+    "push r13",
+    "push r14",
+    "push r15",
+    "cld",
+    "mov rdi, rsp",
+    "call {trap}",
+    ".global trap_return",
+    "trap_return:",
+    "pop r15",
+    "pop r14",
+    "pop r13",
+    "pop r12",
+    "pop r11",
+    "pop r10",
+    "pop r9",
+    "pop r8",
+    "pop rbp",
+    "pop rdi",
+    "pop rsi",
+    "pop rdx",
+    "pop rcx",
+    "pop rbx",
+    "pop rax",
+    "add rsp, 16",
+    "iretq",
+    trap = sym trap,
+);
+
+extern "C" {
+    static trap_stubs: u8;
 }
 
 #[repr(C, packed)]
-struct IdtPtr {
+struct Pointer {
     limit: u16,
-    base: u64,
+    base: *const [u64; 2],
 }
 
-static mut IDT: [IdtEntry; 256] = [IdtEntry {
-    offset_low: 0,
-    selector: 0,
-    ist: 0,
-    type_attr: 0,
-    offset_mid: 0,
-    offset_high: 0,
-    zero: 0,
-}; 256];
+static mut IDT: [[u64; 2]; 256] = [[0; 2]; 256];
 
-fn set_gate(n: usize, addr: u64) {
+pub fn init() {
+    let stubs = &raw const trap_stubs as u64;
+    for vector in 0..256u64 {
+        let addr = stubs + vector * 16;
+        let ist = match vector {
+            2 => gdt::IST_NMI,
+            8 => gdt::IST_DOUBLE_FAULT,
+            18 => gdt::IST_MACHINE_CHECK,
+            _ => 0,
+        };
+        let low = (addr & 0xFFFF) | (gdt::KERNEL_CODE as u64) << 16 | (ist as u64) << 32;
+        let kind = 0x8E; // present, interrupt gate: no other interrupts until we allow them
+        unsafe { IDT[vector as usize] = [low | kind << 40 | (addr >> 16 & 0xFFFF) << 48, addr >> 32] };
+    }
+    let pointer =
+        Pointer { limit: (size_of::<[[u64; 2]; 256]>() - 1) as u16, base: &raw const IDT as *const _ };
     unsafe {
-        IDT[n].offset_low = (addr & 0xFFFF) as u16;
-        IDT[n].selector = 0x28;
-        IDT[n].ist = 0;
-        IDT[n].type_attr = 0x8E;
-        IDT[n].offset_mid = ((addr >> 16) & 0xFFFF) as u16;
-        IDT[n].offset_high = ((addr >> 32) & 0xFFFFFFFF) as u32;
-        IDT[n].zero = 0;
+        asm!("lidt [{}]", in(reg) &pointer);
+        // comes back if all of this is right
+        asm!("int3");
     }
 }
 
-// fatal handlers never return, so plain extern C + hlt is fine on stable
-extern "C" fn div0_handler() {
-    crate::println!("EXC: divide error");
-    loop {
-        unsafe { asm!("hlt") };
+impl Frame {
+    fn vector(&self) -> u8 {
+        ((self.stub - &raw const trap_stubs as u64) / 16) as u8
+    }
+
+    pub fn is_user(&self) -> bool {
+        self.cs & 3 == 3
     }
 }
 
-extern "C" fn gp_handler() {
-    crate::println!("EXC: general protection fault");
-    loop {
-        unsafe { asm!("hlt") };
+extern "C" fn trap(frame: &mut Frame) {
+    match frame.vector() {
+        3 if !frame.is_user() => {}
+        TIMER => {
+            apic::done();
+            time::tick();
+        }
+        KEYBOARD => {
+            keyboard::interrupt();
+            apic::done();
+        }
+        SERIAL => {
+            while let Some(b) = serial::read() {
+                tty::serial_input(b);
+            }
+            apic::done();
+        }
+        SPURIOUS => {}
+        vector @ 0..32 => exception(vector, frame),
+        vector => {
+            log!("unexpected interrupt {vector:#x}");
+            apic::done();
+        }
     }
 }
 
-extern "C" fn pf_handler() {
-    crate::println!("EXC: page fault");
-    loop {
-        unsafe { asm!("hlt") };
-    }
+fn exception(vector: u8, frame: &Frame) {
+    let addr = if vector == 14 { cpu::cr2() } else { 0 };
+    panic!("{} in the kernel\n{}", describe(vector, frame, addr), Registers(frame));
 }
 
-extern "C" fn df_handler() {
-    crate::println!("EXC: double fault");
-    loop {
-        unsafe { asm!("hlt") };
-    }
-}
-
-// breakpoint returns via iretq, naked so we control it
-#[unsafe(naked)]
-extern "C" fn bp_stub() {
-    core::arch::naked_asm!("iretq");
-}
-
-pub unsafe fn init() {
-    set_gate(0, div0_handler as *const () as u64);
-    set_gate(3, bp_stub as *const () as u64);
-    set_gate(8, df_handler as *const () as u64);
-    set_gate(13, gp_handler as *const () as u64);
-    set_gate(14, pf_handler as *const () as u64);
-    let ptr = IdtPtr {
-        limit: (core::mem::size_of::<[IdtEntry; 256]>() - 1) as u16,
-        base: &raw const IDT as *const _ as u64,
+pub fn describe(vector: u8, frame: &Frame, addr: u64) -> alloc::string::String {
+    use alloc::format;
+    let what = match vector {
+        0 => "division by zero",
+        1 => "debug trap",
+        2 => "nmi",
+        3 => "breakpoint",
+        6 => "invalid instruction",
+        8 => "double fault, probably out of stack",
+        12 => "stack fault",
+        13 => "general protection fault",
+        14 => {
+            let how = match frame.error {
+                e if e & 16 != 0 => "running code",
+                e if e & 2 != 0 => "writing",
+                _ => "reading",
+            };
+            return format!("bad memory access, {how} at {addr:#x}");
+        }
+        16 | 19 => "floating point error",
+        17 => "misaligned memory access",
+        18 => "machine check",
+        _ => return format!("exception {vector}"),
     };
-    asm!("lidt [{0}]", in(reg) &ptr);
+    what.into()
+}
+
+pub struct Registers<'a>(pub &'a Frame);
+
+impl core::fmt::Display for Registers<'_> {
+    fn fmt(&self, out: &mut core::fmt::Formatter) -> core::fmt::Result {
+        let f = self.0;
+        writeln!(out, "rip {:016x}  rsp {:016x}  flags {:08x}  error {:x}", f.rip, f.rsp, f.flags, f.error)?;
+        for row in [
+            [("rax", f.rax), ("rbx", f.rbx), ("rcx", f.rcx), ("rdx", f.rdx)],
+            [("rsi", f.rsi), ("rdi", f.rdi), ("rbp", f.rbp), ("r8 ", f.r8)],
+            [("r9 ", f.r9), ("r10", f.r10), ("r11", f.r11), ("r12", f.r12)],
+            [("r13", f.r13), ("r14", f.r14), ("r15", f.r15), ("cr3", cpu::cr3())],
+        ] {
+            for (name, value) in row {
+                write!(out, "{name} {value:016x}  ")?;
+            }
+            writeln!(out)?;
+        }
+        Ok(())
+    }
 }

@@ -4,8 +4,15 @@ version = 4
 
 [[package]]
 name = "blackboldos"
-version = "0.1.0"
+version = "0.2.0"
+dependencies = [
+ "term",
+]
 
 [[package]]
 name = "boldfs"
+version = "0.2.0"
+
+[[package]]
+name = "term"
 version = "0.2.0"

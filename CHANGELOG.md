@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.2 (in progress)
+
+- Screen: 1280x800 and up, anti-aliased DejaVu Sans Mono, 24-bit colors, scrollback with shift + page up. Shows the same as the serial line
+- Terminal emulator as its own crate (`crates/term`), tests run on the host
+- PS/2 keyboard, sends what xterm would send
+- Serial input by interrupt: no more lost bytes, no more slow typing in the tests
+- Memory: page allocator, heap, kernel stacks with a guard page
+- All exceptions handled, panics show registers, on the screen too
+- ACPI power off and reboot, APIC timer, clock from TSC + firmware date
+- Limine base revision 6
+- BoldFS (`crates/boldfs`): crash-safe filesystem, tested on the host with a power cut at every write. Not used by the kernel yet
+- `scripts/smoke.py` waits for answers instead of sleeping, one machine per test, several at once: 7 s instead of 16
+
 ## v0.1-dev (unreleased -> 2026-10-11)
 
 - Boot Limine UEFI in QEMU, banner over serial
