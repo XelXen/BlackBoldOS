@@ -166,6 +166,7 @@ impl Options {
     }
 }
 
+/// 63 bits, the highest one is always 0
 pub fn random() -> u64 {
     sys::call(abi::call::RANDOM, [0; 4]).unwrap_or(0)
 }

@@ -25,6 +25,7 @@ pub trait World {
     /// milliseconds since 1970
     fn clock(&mut self) -> i64;
     fn sleep(&mut self, ms: u64);
+    /// at least the lower 53 bits have to be random
     fn random(&mut self) -> u64;
     /// was ctrl-c pressed?
     fn interrupted(&mut self) -> bool;

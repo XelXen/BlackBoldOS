@@ -115,7 +115,7 @@ pub static BUILTINS: &[Builtin] = &[
         run: |crisp, args| {
             let [] = takes("rand", args)?;
             // 53 bits are as many as fit
-            let bits = math::from_int((crisp.world.random() >> 11) as i64);
+            let bits = math::from_int((crisp.world.random() & ((1 << 53) - 1)) as i64);
             Ok(Value::Number(math::divide(bits, (1u64 << 53) as f64)))
         },
     },

@@ -256,6 +256,9 @@ def crisp(m):
     m.send("exit(7)\r")
     m.wait_for("/home> ")
     assert m.run("echo $?; echo 'print(1 + 1)' | crisp -") == "7\n2\n"
+    # 0.5 on average
+    dice = "let n = 0; let i = 0; while i < 999 { n = n + rand(); i = i + 1; } print(n > 400 && n < 600);"
+    assert m.run(f"echo '{dice}' | crisp -") == "true\n"
 
     m.run("cd /test/crisp", prompt="/test/crisp> ")
     m.run("sh all.sh > out; sync", prompt="/test/crisp> ", timeout=60)
