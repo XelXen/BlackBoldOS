@@ -1,57 +1,133 @@
 # BlackBoldOS
 
-Minimal freestanding OS in Rust. Boots via Limine (UEFI) in QEMU, prints banner over COM1 serial, runs a tiny interactive shell.
+Small operating system in Rust, from scratch. Boots via Limine (UEFI) in QEMU, keeps files on its own filesystem, and has a shell, a text editor and an interpreter for [Crisp](https://github.com/XelXen/crisp). So you can write programs on it and run them right there.
 
 Verified in QEMU only. No real hardware tested.
 
-## What works (v0.1)
+![a crisp program in the editor](docs/edit.png)
 
-- `cargo build` produces `target/x86_64-unknown-none/debug/blackboldos` (ELF, higher half `0xffffffff80000000`)
-- Limine 12.x UEFI `BOOTX64.EFI` loads the kernel (`protocol: limine`, `kernel_path: boot():/boot/blackboldos.elf`)
-- Serial COM1 115200 8N1: `println!`, panic to serial, `\r\n` handling
-- GDT (matches Limine layout, selectors `0x28`/`0x30`) + IDT with diagnostic handlers for `#DE`, `#BP` (returns), `#DF`, `#GP`, `#PF`. Boot does `int3` to prove IDT, prints `idt ok`.
-- Bounded line input (128 bytes, truncate, backspace `0x08`/`0x7F`, ignore ESC)
-- Shell: `help`, `echo`, `about`, `version`, `mem`, `clear`, `halt`, `reboot`
-- `mem` dumps Limine memmap (base/len/type) and sums `usable` with `checked_add`, honest about types
-- Smoke test builds, boots, sends commands slowly over stdio serial, greps log
+## What works (v0.2)
+
+- Programs run in ring 3 with their own memory, preemptive. One that crashes only takes itself down
+- BoldFS, a filesystem with directories and a journal. Pull the plug whenever you like
+- Shell with pipes, redirects, wildcards, background programs, scripts, history and tab completion, plus 44 commands
+- `edit`: text editor with colors, selections, undo, find and replace, several files. F5 runs a Crisp program
+- `crisp`: the whole language, passes the same tests as the version in Go
+- 1280x800 screen with anti-aliased letters and 24-bit colors, PS/2 keyboard. The serial line shows the same at the same time
 
 ## Build
 
-Needs Rust stable + `x86_64-unknown-none` target:
+Needs Rust stable + `x86_64-unknown-none` target, and Python 3:
 
 ```
 rustup target add x86_64-unknown-none
-cargo build
 python scripts/build.py
 ```
 
-`scripts/build.py` downloads Limine binary tar (≈2 MB) to `limine-bin/` on first run, copies `BOOTX64.EFI`, kernel ELF, and `limine.conf` into `esp/`:
+Downloads the Limine binary tar (≈2 MB) to `limine-bin/` on first run, then makes
 
-```
-esp/EFI/BOOT/BOOTX64.EFI
-esp/boot/blackboldos.elf
-esp/boot/limine/limine.conf
-```
+- `esp/`: what the firmware boots from. Limine, the kernel, its config
+- `disk.img`: 64 MiB of BoldFS with the programs, their help pages and `rootfs/`
 
-QEMU boots `esp/` via its `fat:rw:` driver, no ISO tools needed on Windows.
+Building again replaces the programs on `disk.img`. Your own files on it stay, delete `disk.img` to start over.
+
+`LNK1104: cannot open file` on Windows means that the path of this folder is too long, the linker gives up at 260 characters. Move it, or set `CARGO_TARGET_DIR` to a short one.
 
 ## Run
 
 Needs QEMU + OVMF (`edk2-x86_64-code.fd` ships with QEMU on Windows, or `/usr/share/OVMF` on Linux).
 
-Interactive:
+```
+python scripts/run.py             # in a window
+python scripts/run.py --serial    # in this terminal, ctrl-] pulls the plug
+```
 
-```
-python scripts/run.py
-```
+Builds first, `--no-build` doesn't. Uses the cpu's virtualization if there is any (WHPX, KVM, HVF), `--accel tcg` emulates everything. 128 MiB of memory are enough, `--memory` says how many.
+
+`halt` switches the machine off, `reboot` starts it again.
 
 Manual QEMU (Windows example):
 
 ```
-"C:\Program Files\qemu\qemu-system-x86_64.exe" -M q35 -drive if=pflash,unit=0,format=raw,file="C:\Program Files\qemu\share\edk2-x86_64-code.fd",readonly=on -drive format=raw,file=fat:rw:esp -serial stdio -display none -m 512
+"C:\Program Files\qemu\qemu-system-x86_64.exe" -M q35 -m 512 -accel whpx -accel tcg -drive if=pflash,unit=0,format=raw,file="C:\Program Files\qemu\share\edk2-x86_64-code.fd",readonly=on -drive format=raw,file=fat:rw:esp -drive format=raw,file=disk.img
 ```
 
-Type `help`. `halt` stops guest (QEMU keeps running, close it). `reboot` tries `outb(0x64,0xFE)`.
+## First steps
+
+```
+/home> help                          all commands, 'help ls' tells more about one
+/home> edit hello.crisp              write a program, F5 runs it, ctrl-q leaves
+/home> examples/mandelbrot.crisp     what ends with .crisp or .sh just runs
+/home> crisp                         line by line, :quit leaves
+/home> grep -n sleep examples/* | sort > found.txt
+```
+
+![the shell and crisp](docs/shell.png)
+
+In the editor F1 shows all keys. The most important ones are what you know from elsewhere: ctrl-s saves, ctrl-z undoes, ctrl-x/c/v, ctrl-f finds, ctrl-r replaces, shift selects. When a Crisp program has a mistake the editor goes to its line.
+
+ctrl-c stops a program, `ctrl-\` also one that wants all keys for itself. shift + page up scrolls back.
+
+| | |
+|---|---|
+| `/home` | your files, `~` in the shell |
+| `/bin` `/share/help` | programs and their help pages, new with every build |
+| `/dev` | `null` `zero` `random` `tty` |
+| `/proc` | what the kernel knows: `log` `memory` `processes` `disk` `screen` `pci` `uptime` `version` |
+
+To get files in and out while the machine is off, there is a tool in `target/<your rust host>/release/`:
+
+```
+disk ls disk.img home
+disk get disk.img home/hello.crisp hello.crisp    # out
+disk sync disk.img folder home                    # in: everything in that folder
+```
+
+## Where is what
+
+| | |
+|---|---|
+| `src/` | the kernel: memory, processes, syscalls, drivers |
+| `crates/abi` | what kernel and programs agree on: 32 syscalls, errors, flags |
+| `crates/boldfs` | the filesystem. the same code runs in the kernel, in `tools/disk` and in tests |
+| `crates/term` | the terminal emulator behind the screen |
+| `user/rt` | library for programs: files, processes, line editing, patterns, drawing |
+| `user/sh` `user/crisp` `user/edit` | the big programs |
+| `user/tools` | the small ones, one file each |
+| `user/selftest` | tries to break the kernel from the outside |
+| `rootfs/` | files for a new disk |
+
+No dependencies outside of this repo, only Limine to boot and DejaVu Sans Mono for the letters.
+
+A new command is one file, like `user/tools/src/bin/hi.rs`. The comment at the top is its help page:
+
+```rust
+//! hi [name]: says hello
+
+#![no_std]
+#![no_main]
+
+use rt::*;
+
+rt::main!(main);
+
+fn main() {
+    let name = args().get(1).copied().unwrap_or("you");
+    println!("hello {name}");
+}
+```
+
+## How it works
+
+Boot: OVMF → `EFI/BOOT/BOOTX64.EFI` (Limine) → `boot/blackboldos.elf` (`_start`) → serial → GDT, IDT, `int3` test → memory → screen, ACPI, APIC, keyboard → timer and interrupts on → disk → `/bin/sh`. Without a disk, or without `/bin/sh` on it, a tiny shell inside of the kernel takes over.
+
+Memory: the kernel sits in the upper half (`0xffffffff80000000`), every program has the lower half for itself. Pages appear when they are touched, code can't be written and data can't be run. When memory is full the program that wants more ends, not the machine.
+
+Programs: round robin, a turn is 4 ms at most. The kernel itself is never interrupted by another program, so it needs few locks. Syscalls are `syscall` with the number in `rax`, see `crates/abi`.
+
+BoldFS: 4 KiB blocks, inodes with direct, single and double indirect pointers (files up to 4 GiB), hard links. Changes are collected for up to a second, then written like this: file contents first, then all changed metadata into the journal with a checksum, then to its real place. After a power cut everything is as it was after the last complete round, only a file that was being written over in place can have some of its new contents already. `edit` writes a new file and swaps it in, so it's always the old text or the new one. `sync` doesn't wait for the second.
+
+Linker aligns `.text`/`.rodata`/`.data`/`.bss` to 4 KiB pages or Limine panics (`PHDRs sharing page`). Requests (base rev 6) live in writable `.data` or the bootloader can't fill `response`. `relocation-model=static` + `code-model=kernel` avoids dynamic PHDRs.
 
 ## Test
 
@@ -59,43 +135,29 @@ Type `help`. `halt` stops guest (QEMU keeps running, close it). `reboot` tries `
 python scripts/smoke.py
 ```
 
-Sends `help`, `echo`, `version`, `about`, `mem`, empty line, 150-char line (truncate test) char-by-char (≈15 ms) to avoid UART overrun, checks `serial.log` for banner + outputs. Exits 0 on `SMOKE PASS`.
+Boots a machine for each of the 13 tests, with virtualization and without, several at once, and talks to them over the serial line: commands, typing, the PS/2 keyboard, long pastes, ctrl-c, the editor, all Crisp cases, a pulled plug, a broken disk. Takes about 20 s, exits 0 on `SMOKE PASS`. `smoke.py editor` runs only that one.
 
-Covers: banner `BlackBoldOS`, `boot ok`, `idt ok`, help, echo, version `v0.1`, memmap + usable total, empty/long line survival. Does NOT test `clear` (wipes log), `halt`/`reboot` (stops guest).
-
-## Shell
+What doesn't need a machine is tested on the host (put yours in, `rustc -vV` says it):
 
 ```
-> help
-commands: help, echo, about, version, mem, clear, halt, reboot
-> echo hi
-hi
-> version
-BlackBoldOS v0.1-dev
-> mem
-memmap: 34 entries from bootloader
-  0x0 len 0xa0000 usable
-  ...
-usable total: 0x... (... KiB)
-note: only type 0 counted as usable
+cargo test --target x86_64-pc-windows-msvc -p boldfs -p term -p rt
+cargo test --target x86_64-pc-windows-msvc --lib -p sh -p crisp -p edit
 ```
 
-Empty line is ignored. Lines >128 are truncated. Backspace at col 0 does nothing.
+BoldFS gets its power cut after every single write there. The editor gets random keys, and its screen has to look the same as if it was drawn from scratch.
 
-## Boot path
-
-OVMF → `EFI/BOOT/BOOTX64.EFI` (Limine) → `boot/blackboldos.elf` (`_start`) → `serial::init` → `gdt::init` → `idt::init` → `int3` test → banner → `shell::run`.
-
-Linker aligns `.text`/`.rodata`/`.data`/`.bss` to 4 KiB pages or Limine panics (`PHDRs sharing page`). Requests (base rev 3, memmap) live in writable `.data` or bootloader can't fill `response`. `relocation-model=static` + `code-model=kernel` avoids dynamic PHDRs.
+`tests/crisp/` is a copy of the cases from the Crisp repo. New ones belong there first.
 
 ## Limitations, honest
 
 - QEMU q35 + OVMF only. No BIOS, no real HW, no other arch.
-- No filesystem, networking, GUI, allocator, multitasking, userspace.
-- `reboot` is 8042 only, tested on QEMU. Real HW likely needs ACPI.
-- `mem` trusts bootloader types; counts only type 0 as usable.
-- Serial needs slow send (≈15 ms/char) or QEMU drops bytes under burst.
-- `clear` is ANSI only, `halt` is `cli;hlt` loop.
-- Base revision 3 (not latest 6). Works on Limine 12.9.3, may need bump later.
+- One cpu core. No networking, no USB, no sound.
+- No users and no permissions, every program may change every file.
+- Disks: SATA (AHCI) only, and everybody waits while the disk works. File contents have no checksums.
+- PS/2 keyboard with US layout. Over the serial line you can type whatever your terminal can.
+- The font has latin, greek, cyrillic, lines and a few symbols. Every letter is one cell wide, so emoji and CJK are boxes on the screen and can look crooked over the serial line.
+- `edit` keeps whole files in memory, 16 MiB at most. What isn't text it only shows.
+- Rebooting hangs in the firmware with WHPX, `run.py` starts QEMU again instead.
+- QEMU's own `-serial stdio` loses keys on Windows, use `run.py --serial`.
 
 See `TODO.md`, `CHANGELOG.md`.

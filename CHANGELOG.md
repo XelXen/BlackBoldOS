@@ -1,11 +1,11 @@
 # Changelog
 
-## v0.2 (in progress)
+## v0.2 (2026-12-23)
 
 - Screen: 1280x800 and up, anti-aliased DejaVu Sans Mono, 24-bit colors, scrollback with shift + page up. Shows the same as the serial line
 - Terminal emulator as its own crate (`crates/term`), tests run on the host
 - PS/2 keyboard, sends what xterm would send
-- Serial input by interrupt: no more lost bytes, no more slow typing in the tests
+- Serial input by interrupt: no more lost bytes, no more slow typing in the tests. Long pastes wait until somebody has read them
 - Memory: page allocator, heap, kernel stacks with a guard page
 - All exceptions handled, panics show registers, on the screen too
 - ACPI power off and reboot, APIC timer, clock from TSC + firmware date
@@ -16,13 +16,15 @@
 - a program that crashes, eats all memory or overflows its stack only takes itself down, /proc/log says why
 - `/dev` (null zero random tty) and `/proc` (log memory processes ...) are made up by the kernel
 - shell with pipes, redirects, wildcards, scripts, background programs, history and completion
-- about 45 small commands, one file each in `user/tools/src/bin`. `help` shows the comment at the top of that file
+- 44 small commands, one file each in `user/tools/src/bin`. `help` shows the comment at the top of that file
 - ctrl-c stops the program in front, `ctrl-\` even one that wants to have every key
 - `crisp`: the whole [Crisp](https://github.com/XelXen/crisp) language, with the same tests as the version in Go. `crisp` alone is a prompt, `hello.crisp` runs the file
 - `edit`: text editor with colors, selections, undo, find and replace, several files. F5 runs a crisp program and goes to the line of a mistake
+- `/home/examples` on every new disk: game of life, mandelbrot, notes, a shell script and a few more
 - the old shell in the kernel is still there for when the disk is broken
 - `tools/disk` makes disk images on the host and looks into them, `scripts/build.py` uses it for `disk.img`
-- `scripts/smoke.py` waits for answers instead of sleeping, one machine per test, several at once: 7 s instead of 16
+- `scripts/run.py` opens a window, or connects this terminal with `--serial`, also on Windows
+- `scripts/smoke.py` waits for answers instead of sleeping, one machine per test, several at once, with virtualization and without
 
 ## v0.1-dev (unreleased -> 2026-10-11)
 
