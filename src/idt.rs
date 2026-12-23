@@ -2,7 +2,7 @@
 // saves the registers and calls trap()
 
 use crate::mem::paging;
-use crate::{apic, cpu, gdt, keyboard, process, serial, syscall, tty};
+use crate::{apic, cpu, gdt, keyboard, process, syscall, tty};
 use core::arch::{asm, global_asm};
 
 pub const TIMER: u8 = 0x20;
@@ -184,9 +184,7 @@ extern "C" fn trap(frame: &mut Frame) {
             apic::done();
         }
         SERIAL => {
-            while let Some(b) = serial::read() {
-                tty::serial_input(b);
-            }
+            tty::serial_ready();
             apic::done();
         }
         SPURIOUS => {}

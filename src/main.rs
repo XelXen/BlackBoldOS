@@ -64,7 +64,7 @@ extern "C" fn main() -> ! {
     apic::init();
     keyboard::init();
     apic::route(4, idt::SERIAL);
-    serial::enable_irq();
+    serial::listen(true);
     time::start_ticking();
     cpu::set_interrupts(true);
     disk::init();

@@ -23,6 +23,11 @@ pub unsafe fn outsb(port: u16, bytes: &[u8]) {
     );
 }
 
+/// fills the buffer from one port
+pub unsafe fn insb(port: u16, buf: &mut [u8]) {
+    asm!("rep insb", in("dx") port, inout("rdi") buf.as_mut_ptr() => _, inout("rcx") buf.len() => _, options(nostack, preserves_flags));
+}
+
 pub unsafe fn outw(port: u16, value: u16) {
     asm!("out dx, ax", in("dx") port, in("ax") value, options(nomem, nostack, preserves_flags));
 }

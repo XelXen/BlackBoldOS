@@ -87,6 +87,26 @@ def keyboard(m):
 
 
 @test
+def paste(m):
+    """much more than fits into any buffer, and all at once"""
+    boot(m)
+    text = "".join(f"{i} äöü {'.' * (i % 77)}\n" for i in range(700))
+    size = f"{len(text.splitlines())} {len(text.split())} {len(text.encode())}"
+    for start, ready, end in ("echo go; cat > a", "\ngo\n", "\x04"), ("edit b", "new file", "\x13\x11"):
+        m.send(start + "\r")
+        m.wait_for(ready)
+        time.sleep(0.2)
+        m.send(text.replace("\n", "\r") + end)
+        m.wait_for("/home> ", 30)
+    assert m.run("cat a | wc; cat b | wc").split() == (size + " " + size).split()
+    assert m.run("cat a b | sort | uniq -c | grep -v '^ *2 ' | wc -l").strip() == "0"
+    # nobody reads this, ctrl-c has to get through anyway
+    m.send("sleep 60\r" + "x" * 20000 + "\x03")
+    m.wait_for("/home> ")
+    assert m.run("echo fine") == "fine\n"
+
+
+@test
 def shell(m):
     boot(m)
     missing = "cat: nope: no such file or directory\n"

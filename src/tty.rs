@@ -10,15 +10,26 @@ use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 
 const INPUT: usize = 4096;
+/// after this time without anybody reading we don't believe any more that it happens soon
+const PATIENCE: u64 = 1_000_000_000;
 
 struct Ring {
     bytes: [u8; INPUT],
     read: usize,
     written: usize,
+    last_read: u64,
+}
+
+impl Ring {
+    /// is it better to wait before more comes in? whatever doesn't fit is lost. but
+    /// ctrl-c has to get through, even if a program never reads anything
+    fn full(&self) -> bool {
+        self.written - self.read > INPUT - 32 && time::now() < self.last_read + PATIENCE
+    }
 }
 
 /// keys that nobody has read yet
-static RING: IrqLock<Ring> = IrqLock::new(Ring { bytes: [0; INPUT], read: 0, written: 0 });
+static RING: IrqLock<Ring> = IrqLock::new(Ring { bytes: [0; INPUT], read: 0, written: 0, last_read: 0 });
 
 /// raw: programs get every key as it is. otherwise whole lines, edited here
 static RAW: AtomicBool = AtomicBool::new(false);
@@ -86,7 +97,31 @@ fn ask_size() {
     }
 }
 
-pub fn serial_input(b: u8) {
+/// the serial line has to wait, somebody pastes faster than the program reads
+static HELD: AtomicBool = AtomicBool::new(false);
+
+/// from the interrupt: something came in over the serial line
+pub fn serial_ready() {
+    let mut buf = [0; serial::MANY];
+    while !RING.lock().full() {
+        let bytes = serial::read(&mut buf);
+        if bytes.is_empty() {
+            return;
+        }
+        bytes.iter().for_each(|b| serial_input(*b));
+    }
+    HELD.store(true, Relaxed);
+    serial::listen(false);
+}
+
+fn listen_again() {
+    if HELD.load(Relaxed) && !RING.lock().full() {
+        HELD.store(false, Relaxed);
+        serial::listen(true); // the interrupt comes at once if there is something
+    }
+}
+
+fn serial_input(b: u8) {
     let mut q = QUESTION.lock();
     if time::now() > q.until && q.len == 0 {
         return input(&[b]);
@@ -131,6 +166,7 @@ pub fn size() -> (usize, usize) {
 // ---- for the kernel's idle moments ----
 
 pub fn refresh() {
+    listen_again();
     if RESIZED.swap(false, Relaxed) {
         let (cols, rows) = size();
         screen::resize(cols, rows);
@@ -191,6 +227,7 @@ fn next_byte() -> Option<u8> {
     }
     let b = ring.bytes[ring.read % INPUT];
     ring.read += 1;
+    ring.last_read = time::now();
     Some(b)
 }
 
@@ -198,11 +235,14 @@ struct Line {
     typed: Vec<u8>,
     /// finished with enter, but not all of it was read yet
     done: Vec<u8>,
+    /// what the user should see of it. every write takes time, so not letter by letter
+    echo: Vec<u8>,
     /// inside of an arrow key or something like it: 1 after ESC, 2 after ESC [
     escape: u8,
 }
 
-static LINE: Lock<Line> = Lock::new(Line { typed: Vec::new(), done: Vec::new(), escape: 0 });
+static LINE: Lock<Line> =
+    Lock::new(Line { typed: Vec::new(), done: Vec::new(), echo: Vec::new(), escape: 0 });
 
 impl Line {
     /// returns true when the line is finished
@@ -214,7 +254,7 @@ impl Line {
             (2, _) => {}
             (_, 0x1B) => self.escape = 1,
             (_, b'\r' | b'\n') => {
-                write(b"\n");
+                self.echo.push(b'\n');
                 self.typed.push(b'\n');
                 return true;
             }
@@ -227,7 +267,7 @@ impl Line {
             (_, 0x04) => return true, // end of input, or a line without enter
             (_, b'\t' | 0x20..) => {
                 self.typed.push(b);
-                write(&[b]);
+                self.echo.push(b);
             }
             _ => {}
         }
@@ -238,7 +278,7 @@ impl Line {
     fn erase(&mut self) {
         while let Some(b) = self.typed.pop() {
             if b & 0xC0 != 0x80 {
-                write(b"\x08 \x08");
+                self.echo.extend(b"\x08 \x08");
                 break;
             }
         }
@@ -258,6 +298,7 @@ pub fn read(buf: &mut [u8]) -> Result<usize, Error> {
             buf[len] = b;
             len += 1;
         }
+        listen_again();
         return Ok(len);
     }
     if LINE.lock().done.is_empty() {
@@ -266,14 +307,20 @@ pub fn read(buf: &mut [u8]) -> Result<usize, Error> {
                 LINE.lock().typed.clear();
                 return Err(e);
             }
-            let Some(b) = next_byte() else { continue };
             let mut line = LINE.lock();
-            if line.key(b) {
+            let mut finished = false;
+            while !finished {
+                let Some(b) = next_byte() else { break };
+                finished = line.key(b);
+            }
+            write(&core::mem::take(&mut line.echo));
+            if finished {
                 line.done = core::mem::take(&mut line.typed);
                 break;
             }
         }
     }
+    listen_again();
     let mut line = LINE.lock();
     let len = line.done.len().min(buf.len());
     buf[..len].copy_from_slice(&line.done[..len]);

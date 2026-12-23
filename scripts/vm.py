@@ -45,9 +45,13 @@ def command(esp, disk=None, accel=None, memory=512):
     return cmd
 
 
+ESCAPE = re.compile(r"\x1b(\[[0-9;?]*[ -/]*[@-~]|\][^\x07]*\x07|[0-Z\\^-~])")
+HALF_AN_ESCAPE = re.compile(r"\x1b(\[[0-9;?]*[ -/]*|\][^\x07]*)?$")
+
+
 def plain(text):
     """without colors and cursor movements"""
-    return re.sub(r"\x1b(\[[0-9;?]*[ -/]*[@-~]|\][^\x07]*\x07|[@-Z\\^-~])", "", text).replace("\r", "")
+    return ESCAPE.sub("", text).replace("\r", "")
 
 
 class Timeout(Exception):
@@ -81,7 +85,9 @@ class Machine:
         self.lines.readline()
         self.command("qmp_capabilities")
         self.output = ""  # everything since boot
-        self.seen = 0  # wait_for looks only behind this
+        self.text = ""  # the same without colors
+        self.rest = ""  # the last bytes, as long as they are only half of a color
+        self.seen = 0  # wait_for looks only at the text behind this
         # a letter can take several bytes, and they don't have to arrive together
         self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
 
@@ -112,25 +118,28 @@ class Machine:
         if not data:
             time.sleep(min(seconds, 0.05))  # switched off
             return False
-        self.output += self.decoder.decode(data)
+        data = self.decoder.decode(data)
+        self.output += data
+        data = self.rest + data
+        half = HALF_AN_ESCAPE.search(data)
+        cut = half.start() if half else len(data)
+        self.text += plain(data[:cut])
+        self.rest = data[cut:]
         return True
 
     def wait_for(self, text, timeout=10):
         """wait until `text` shows up after what was waited for before. gives
         everything in between"""
         end = time.time() + timeout
+        start = look = self.seen
         while True:
-            fresh = plain(self.output[self.seen :])
-            at = fresh.find(text)
+            at = self.text.find(text, look)
             if at >= 0:
-                # the raw output is longer, so look for the end of the text in there
-                raw = self.seen
-                while text not in plain(self.output[self.seen : raw]):
-                    raw += max(1, (at + len(text)) - len(plain(self.output[self.seen : raw])))
-                self.seen = raw
-                return fresh[: at + len(text)]
+                self.seen = at + len(text)
+                return self.text[start : self.seen]
             if time.time() > end:
-                raise Timeout(f"waited {timeout} s for {text!r}, got only:\n{fresh[-3000:]}")
+                raise Timeout(f"waited {timeout} s for {text!r}, got only:\n{self.text[start:][-3000:]}")
+            look = max(start, len(self.text) - len(text))
             self.receive(min(0.2, end - time.time()))
 
     def send(self, text):
