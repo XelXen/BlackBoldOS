@@ -699,6 +699,7 @@ fn random_keys() {
         "\x1b[200~x\ry\x1b[201~",
         "\x1b[8;5;20t",
         "\x1b[8;12;60t",
+        "\x1b[8;3;10t",
     ];
     let mut random = Random(1234567890123);
     let start = "fn f(a) {\n  let b = \"text\";\n\n\treturn [a, b];\n}\n// the end\n";

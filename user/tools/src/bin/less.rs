@@ -76,10 +76,14 @@ impl Pager {
                 Code::End | Code::Char('G') => self.top = self.lines.len(),
                 Code::Char('/') => self.ask(keys),
                 Code::Char('n') => self.next(self.top + 1),
-                Code::Size(columns, rows) => (self.columns, self.rows) = (columns as usize, rows as usize),
+                Code::Size(columns, rows) => self.resize(columns, rows),
                 _ => {}
             }
         }
+    }
+
+    fn resize(&mut self, columns: u16, rows: u16) {
+        (self.columns, self.rows) = (columns as usize, rows as usize);
     }
 
     fn draw(&self) {
@@ -126,6 +130,7 @@ impl Pager {
                 Code::Enter => break,
                 Code::Backspace if text.pop().is_some() => {}
                 Code::Escape | Code::Backspace => return self.message.clear(),
+                Code::Size(columns, rows) => self.resize(columns, rows),
                 _ => text.extend(key.char()),
             }
         }

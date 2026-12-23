@@ -29,6 +29,7 @@
 #![no_main]
 
 use edit::{Editor, Files, Wish};
+use rt::keys::Code;
 use rt::process::Group;
 use rt::screen::Screen;
 use rt::terminal::{size, Keys, Raw};
@@ -153,7 +154,7 @@ fn main() -> Result<(), String> {
                 raw = Raw::new();
                 print!("\n\x1b[90mpress any key to go back\x1b[m");
                 io::flush();
-                let _ = keys.next_key();
+                while keys.next_key().is_ok_and(|key| matches!(key.code, Code::Size(..))) {}
                 println!();
                 enter();
                 (editor.columns, editor.rows) = size();
