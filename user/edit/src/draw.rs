@@ -215,7 +215,7 @@ fn draw_line(
             _ => None,
         };
         if let Some(background) = background {
-            if classes[column] == Class::Comment {
+            if background == FOUND || matches!(classes[column], Class::Comment | Class::Name) {
                 look.fg = None; // hard to read on top of a color
             }
             look = look.on(background);
