@@ -77,7 +77,8 @@ fn same(fs: &mut Fs<Image>, ino: u32, data: &[u8]) -> bool {
         && old == data
 }
 
-fn copy_in(fs: &mut Fs<Image>, from: &Path, to: &str, replace: bool) -> Outcome<()> {
+/// gives the number of files that were written
+fn copy_in(fs: &mut Fs<Image>, from: &Path, to: &str, replace: bool) -> Outcome<usize> {
     let failed = |e: Error| format!("{to}: {e}");
     if from.is_dir() {
         if to != "/" && fs.lookup(to) == Err(Error::NotFound) {
@@ -87,18 +88,18 @@ fn copy_in(fs: &mut Fs<Image>, from: &Path, to: &str, replace: bool) -> Outcome<
             .and_then(|d| d.collect::<Result<_, _>>())
             .map_err(|e| format!("{}: {e}", from.display()))?;
         entries.sort_by_key(|e| e.file_name());
+        let mut written = 0;
         for e in entries {
             let name = e.file_name().into_string().map_err(|n| format!("{n:?} is not unicode"))?;
-            copy_in(fs, &e.path(), &format!("{}/{name}", to.trim_end_matches('/')), replace)?;
+            written += copy_in(fs, &e.path(), &format!("{}/{name}", to.trim_end_matches('/')), replace)?;
         }
-        return Ok(());
+        return Ok(written);
     }
     let data = std::fs::read(from).map_err(|e| format!("{}: {e}", from.display()))?;
-    let old = match fs.lookup(to) {
-        Ok(_) if !replace => return Ok(()),
-        Ok(ino) if same(fs, ino, &data) => return Ok(()),
-        Ok(_) => true,
-        Err(Error::NotFound) => false,
+    match fs.lookup(to) {
+        Ok(_) if !replace => return Ok(0),
+        Ok(ino) if same(fs, ino, &data) => return Ok(0),
+        Ok(_) | Err(Error::NotFound) => {}
         Err(e) => return Err(failed(e)),
     };
     // next to it first, then over it. like that there is always a complete one
@@ -109,8 +110,7 @@ fn copy_in(fs: &mut Fs<Image>, from: &Path, to: &str, replace: bool) -> Outcome<
         return Err(failed(Error::NoSpace));
     }
     fs.rename(&new, to).map_err(failed)?;
-    println!("{} {to}, {} bytes", if old { "replaced" } else { "added" }, data.len());
-    Ok(())
+    Ok(1)
 }
 
 fn list(fs: &mut Fs<Image>, path: &str) -> Outcome<()> {
@@ -143,7 +143,10 @@ fn run(args: &[&str]) -> Outcome<()> {
     let mut fs = open(image)?;
     let target = |i: usize| boldfs::normalize("/", rest.get(i).unwrap_or(&"/"));
     match (*command, rest) {
-        ("sync" | "add", [dir, ..]) => copy_in(&mut fs, Path::new(dir), &target(1), *command == "sync")?,
+        ("sync" | "add", [dir, ..]) => {
+            let written = copy_in(&mut fs, Path::new(dir), &target(1), *command == "sync")?;
+            println!("{written} files written");
+        }
         ("ls", _) => list(&mut fs, &target(0))?,
         ("get", [path]) => {
             let data = get(&mut fs, path)?;

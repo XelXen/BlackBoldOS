@@ -10,6 +10,8 @@ import argparse, concurrent.futures, pathlib, shutil, subprocess, sys, tempfile,
 import build, vm
 
 TESTS = {}
+# changes to the disk before the machine starts
+BEFORE = {"rescue": lambda image: disk(image, "rm", "/bin/sh")}
 
 
 def test(f):
@@ -21,73 +23,198 @@ def boot(m):
     m.wait_for("boot ok", 30)
     m.wait_for("idt ok")
     m.wait_for("disk ok")
-    m.wait_for("> ")
+    m.wait_for("/home> ")
 
 
-def disk(m, *args):
-    """look into the disk image of a machine from the outside"""
-    r = subprocess.run([build.disk_tool(), args[0], m.disk, *args[1:]], capture_output=True, text=True)
+def disk(image, command, *args):
+    """look into a disk image from the outside"""
+    r = subprocess.run([build.disk_tool(), command, image, *args], capture_output=True, encoding="utf-8")
     assert r.returncode == 0, r.stdout + r.stderr
     return r.stdout
+
+
+def expect(m, *pairs):
+    """type every command and compare what it prints"""
+    for line, wanted in pairs:
+        got = m.run(line)
+        assert got == wanted, f"{line}\ngave:   {got!r}\nwanted: {wanted!r}"
 
 
 @test
 def commands(m):
     boot(m)
-    assert "commands:" in m.run("help")
+    help = m.run("help")
+    for name in ["help", "echo", "about", "version", "mem", "clear", "halt", "reboot", "ls", "cat"]:
+        assert f"\n  {name} " in "\n" + help, f"{name} is not in: {help}"
+    assert "reads what a writes" in m.run("help sh")
     assert "smoke-ok" in m.run("echo smoke-ok")
     assert "BlackBoldOS v" in m.run("version")
-    assert "minimal" in m.run("about")
+    assert "written from scratch" in m.run("about")
     assert "usable total" in m.run("mem")
-    assert "unknown command: nope" in m.run("nope")
-    assert m.run("").strip() == ""
+    assert "nope: no such command" in m.run("nope")
+    assert "BlackBold" in m.run("df")
+    assert m.run("") == ""
 
 
 @test
-def line_input(m):
+def typing(m):
     boot(m)
-    assert m.run("echo abc\x7fX") == "abX\n"
-    assert m.run("echo a\x1b[Db") == "ab\n"  # arrow keys do nothing here
+    expect(m, ("echo abc\x7fX", "abX\n"), ("cho hi\x01e", "hi\n"), ("echo a\x1b[Db", "ba\n"))
     m.send("echo gone\x03")
-    m.wait_for("> ")
-    long = "x" * 300
-    assert m.run("echo " + long) == long + "\n"
+    m.wait_for("\n/home> ")
+    # up twice, but only what starts with "echo a"
+    expect(m, ("echo b", "b\n"), ("echo a\x1b[A\x1b[A", "abX\n"))
+    # tab completes commands and files
+    expect(m, ("ec\tho", "ho\n"), ("head -1 /ho\twel\t", "Welcome to BlackBoldOS!\n"))
+    # more than fits in one line
+    m.send("echo " + "x" * 300 + "\r")
+    m.wait_for("\n" + "x" * 300 + "\n")
+    m.wait_for("/home> ")
     # used to lose bytes: 2000 of them as fast as the line can take it
     m.send("echo one more line\r" * 100)
     for _ in range(100):
-        assert "one more line" in m.wait_for("\n> ")
+        assert "one more line\none more line\n" in m.wait_for("\n/home> ")
 
 
 @test
 def keyboard(m):
     boot(m)
     m.keys("e", "c", "h", "o", "spc", "shift-h", "i", "shift-1", "x", "backspace", "ret")
-    assert "\nHi!\n" in m.wait_for("\n> ")
+    assert "\nHi!\n" in m.wait_for("\n/home> ")
 
 
 @test
-def files(m):
+def shell(m):
     boot(m)
-    assert "BlackBold" in m.run("disk")
-    assert "home/" in m.run("ls")
-    assert "Welcome to BlackBoldOS!" in m.run("cat /home/welcome.txt")
-    assert "no such file" in m.run("cat /nope")
+    missing = "cat: nope: no such file or directory\n"
+    expect(
+        m,
+        ("echo one > a; echo two >> a; cat < a", "one\ntwo\n"),
+        ("cat a a | sort | uniq -c", "      2 one\n      2 two\n"),
+        ("true && echo yes || echo no; false && echo yes || echo no", "yes\nno\n"),
+        ("false; echo $?; echo $?", "1\n0\n"),
+        ("cat nope 2> errors; cat errors", missing),
+        ("cat nope > both 2>&1; cat both", missing),
+        ("cat nope | wc -c", missing + "       0\n"),
+        ("touch b1.txt b2.txt 'b 3.txt'; echo b*.txt; echo 'b*'", "b 3.txt b1.txt b2.txt\nb*\n"),
+        ("echo *.nope", "sh: no file fits *.nope\n"),
+        ("echo 'a  b' \"c $? \" \\*  # comment", "a  b c 1  *\n"),
+        ("echo 'echo $1 and $2; false; echo $?' > s.sh; s.sh x 'y z'", "x and y z\n1\n"),
+        ("echo 'echo piped' | sh; sh -c 'exit 3'; echo $?", "piped\n3\n"),
+        ("echo a |", "sh: something is missing at the end\n"),
+    )
+    out = m.run("sleep 0.2 & echo first; wait")
+    assert "first\n[" in out and "sleep 0.2: done\n" in out, out
+    m.run("cd /share", prompt="/share> ")
+    assert m.run("pwd; cd nope", prompt="/share> ") == "/share\nsh: cd: nope: no such file or directory\n"
+    m.run("cd")
+    # a new one takes over when this one ends
+    m.send("exit\r")
+    m.wait_for("type 'help'")
+    m.wait_for("/home> ")
+
+
+@test
+def tools(m):
+    boot(m)
+    expect(
+        m,
+        ("mkdir -p a/b/c; seq 12 > a/b/n; cp -r a z; rm -r a; mv z/b/n z/b/c; find z", "z\nz/b\nz/b/c\nz/b/c/n\n"),
+        ("cat z/b/c/n | head -2; tail -n 2 z/b/c/n", "1\n2\n11\n12\n"),
+        ("seq 12 | sort | head -3; seq 12 | sort -rn | head -1", "1\n10\n11\n12\n"),
+        ("wc z/b/c/n", "      12      12      27  z/b/c/n\n"),
+        ("grep -c 1 z/b/c/n; grep -n '^1$' z/b/c/n; seq 30 | grep -v '[0-8]'", "4\n1:1\n9\n"),
+        ("seq 3 | tee x y | wc -l; cat x y | uniq | wc -l", "       3\n       6\n"),
+        ("echo -n Hi! | hexdump", "00000000  48 69 21" + " " * 42 + "Hi!\n"),
+        ("ln x x2; rm x; cat x2 | head -1; mv x2 z; rmdir z", "1\nrmdir: z: directory is not empty\n"),
+        ("du -s z", "      20 KiB  z\n"),
+        ("cp z y; mkdir z; ls z", "cp: z: is a directory, use -r\nmkdir: z: already exists\nb/  x2\n"),
+        ("rm -r z; ls", "welcome.txt  y\n"),
+        ("ls -x", "ls: no option -x, try: help ls\n"),
+        ("stat y | head -2; stat /dev/null", "y: file\n  size      6 bytes, 4 KiB on the disk\n/dev/null: device\n  size      0 bytes, 0 KiB on the disk\n"),
+    )
+    assert "0.2" in m.run("time sleep 0.2")
+    # the pager has the screen for itself and gives it back
+    m.send("seq 500 | less\r")
+    m.wait_for(" of 500")
+    m.send("/250\r")
+    m.wait_for("250")
+    m.send("Gq")
+    m.wait_for("100%")
+    m.wait_for("/home> ")
+
+
+@test
+def interrupts(m):
+    boot(m)
+    m.send("yes | cat\r")
+    m.wait_for("y\ny\n")
+    m.send("\x03")
+    m.wait_for("^C\n")
+    m.wait_for("/home> ")
+    start = time.time()
+    m.send("sleep 60; echo not me\r")
+    time.sleep(0.3)
+    m.send("\x03")
+    assert "not me" not in m.wait_for("^C\n").split("\n", 1)[1]
+    assert time.time() - start < 5
+    m.wait_for("/home> ")
+    # programs in the background don't care, but can be killed
+    pid = m.run("sleep 60 &").strip("[]\n")
+    m.send("\x03")
+    m.wait_for("/home> ")
+    assert "sleep" in m.run("ps")
+    m.run("kill " + pid)
+    assert f"[{pid}] sleep 60: killed" in m.output + m.run("")
+    assert "sleep" not in m.run("ps")
+    # reading from the terminal, ctrl-d is the end of input
+    m.send("cat -n\rabc\r\x04")
+    m.wait_for("    1  abc\n")
+    m.wait_for("/home> ")
+    # ctrl-\\ ends a program that wants to have every key
+    m.send("less welcome.txt\r")
+    m.wait_for("100%")
+    m.send("\x1c")
+    m.wait_for("sh: killed")
+    m.wait_for("/home> ")
+
+
+@test
+def selftest(m):
+    boot(m)
+    report = m.run("/test/selftest", timeout=60)
+    assert "SELFTEST PASS" in report, report
+
+
+@test
+def power_cut(m):
+    """what was synced is still there, and nothing is broken"""
+    boot(m)
+    m.run("mkdir new; seq 20000 > new/numbers; sync; seq 20000 > new/more; rm welcome.txt")
     m.kill_machine()
-    assert "not shut down properly" in disk(m, "check")
+    report = disk(m.disk, "check")
+    assert "not shut down properly" in report and "no problems" in report, report
+    assert disk(m.disk, "get", "/home/new/numbers").split() == [str(n) for n in range(1, 20001)]
 
 
 @test
 def power_off(m):
     boot(m)
+    m.run("echo hello > file")
     m.send("halt\r")
     assert m.exited(), "still running"
-    report = disk(m, "check")
+    report = disk(m.disk, "check")
     assert "no problems" in report and "properly" not in report, report
+    assert disk(m.disk, "get", "/home/file") == "hello\n"
 
 
 @test
-def panic_message(m):
-    boot(m)
+def rescue(m):
+    """no shell on the disk, so the one in the kernel has to do"""
+    m.wait_for("can't start /bin/sh: no such file or directory", 30)
+    m.wait_for("\n> ")
+    assert "commands:" in m.run("help", prompt="\n> ")
+    assert "Welcome" in m.run("cat /home/welcome.txt", prompt="\n> ")
     m.send("panic\r")
     m.wait_for("PANIC")
     m.wait_for("you asked for it")
@@ -99,6 +226,8 @@ def run(name, accel, template):
         try:
             image = pathlib.Path(folder) / "disk.img"
             shutil.copy(template, image)
+            if name in BEFORE:
+                BEFORE[name](image)
             with vm.Machine(image, accel) as m:
                 TESTS[name](m)
             result = None
@@ -117,7 +246,7 @@ def main():
         build.build()
     folder = tempfile.TemporaryDirectory(prefix="blackbold-")
     template = pathlib.Path(folder.name) / "disk.img"  # not the user's one
-    build.make_disk(template)
+    build.make_disk(template, tests=True)
     failed = 0
     with concurrent.futures.ThreadPoolExecutor(6) as pool:
         accels = [args.accel] if args.accel else vm.accelerators()

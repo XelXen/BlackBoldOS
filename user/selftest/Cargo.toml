@@ -1,0 +1,8 @@
+[package]
+name = "selftest"
+version = "0.2.0"
+edition = "2021"
+description = "Checks the kernel from the inside, only on the disks that scripts/smoke.py makes"
+
+[dependencies]
+rt = { path = "../rt" }

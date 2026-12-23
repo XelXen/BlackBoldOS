@@ -35,6 +35,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "selftest"
+version = "0.2.0"
+dependencies = [
+ "rt",
+]
+
+[[package]]
 name = "sh"
 version = "0.2.0"
 dependencies = [

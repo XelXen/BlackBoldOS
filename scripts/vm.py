@@ -115,7 +115,7 @@ class Machine:
         self.partial = b""
         return True
 
-    def wait_for(self, text, timeout=20):
+    def wait_for(self, text, timeout=10):
         """wait until `text` shows up after what was waited for before. gives
         everything in between"""
         end = time.time() + timeout
@@ -136,7 +136,7 @@ class Machine:
     def send(self, text):
         self.serial.sendall(text.encode() if isinstance(text, str) else text)
 
-    def run(self, line, prompt="> ", timeout=20):
+    def run(self, line, prompt="/home> ", timeout=10):
         """type a command, give what it printed"""
         self.send(line + "\r")
         self.wait_for("\n", timeout)

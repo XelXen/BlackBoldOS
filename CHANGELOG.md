@@ -12,6 +12,13 @@
 - Limine base revision 6
 - BoldFS (`crates/boldfs`): crash-safe filesystem, tested on the host with a power cut at every write
 - AHCI (SATA) driver, mounts the first BoldFS disk or GPT partition it finds
+- programs run in ring 3 with their own memory: preemptive round robin, pipes, files, about 30 syscalls (`crates/abi`)
+- a program that crashes, eats all memory or overflows its stack only takes itself down, /proc/log says why
+- `/dev` (null zero random tty) and `/proc` (log memory processes ...) are made up by the kernel
+- shell with pipes, redirects, wildcards, scripts, background programs, history and completion
+- about 45 small commands, one file each in `user/tools/src/bin`. `help` shows the comment at the top of that file
+- ctrl-c stops the program in front, `ctrl-\` even one that wants to have every key
+- the old shell in the kernel is still there for when the disk is broken
 - `tools/disk` makes disk images on the host and looks into them, `scripts/build.py` uses it for `disk.img`
 - `scripts/smoke.py` waits for answers instead of sleeping, one machine per test, several at once: 7 s instead of 16
 
