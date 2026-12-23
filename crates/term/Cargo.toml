@@ -1,0 +1,5 @@
+[package]
+name = "term"
+version = "0.2.0"
+edition = "2021"
+description = "Terminal emulator behind the BlackBoldOS screen: bytes in, a grid of cells out"
