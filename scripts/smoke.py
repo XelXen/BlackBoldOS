@@ -152,7 +152,7 @@ def tools(m):
         ("ln x x2; rm x; cat x2 | head -1; mv x2 z; rmdir z", "1\nrmdir: z: directory is not empty\n"),
         ("du -s z", "      20 KiB  z\n"),
         ("cp z y; mkdir z; ls z", "cp: z: is a directory, use -r\nmkdir: z: already exists\nb/  x2\n"),
-        ("rm -r z; ls", "welcome.txt  y\n"),
+        ("rm -r z; ls", "examples/    welcome.txt  y\n"),
         ("grep -l Welcome *.txt y; grep -rl nonsense /share || echo none", "welcome.txt\nnone\n"),
         ("ls -x", "ls: no option -x, try: help ls\n"),
         ("stat y | head -2; stat /dev/null", "y: file\n  size      6 bytes, 4 KiB on the disk\n/dev/null: device\n  size      0 bytes, 0 KiB on the disk\n"),
@@ -260,6 +260,9 @@ def crisp(m):
     # 0.5 on average
     dice = "let n = 0; let i = 0; while i < 999 { n = n + rand(); i = i + 1; } print(n > 400 && n < 600);"
     assert m.run(f"echo '{dice}' | crisp -") == "true\n"
+    notes = "examples/notes.crisp add milk; examples/notes.crisp add tea; examples/notes.crisp done 1; cat notes.txt"
+    assert m.run(notes) == "1. milk\n1. milk\n2. tea\n1. tea\ntea\n"
+    assert "went well" in m.run("examples/tour.sh")
 
     m.run("cd /test/crisp", prompt="/test/crisp> ")
     m.run("sh all.sh > out; sync", prompt="/test/crisp> ", timeout=60)
@@ -300,7 +303,7 @@ def editor(m):
     m.wait_for("/home> ")
     program = "fn fib(n) {\n  if n < 2 { return n; }\n  return fib(n - 1) + fib(n - 2);\n}\nprint(fib(15));\n\n// nonope;\n"
     assert m.run("cat fib.crisp") == program
-    assert m.run("ls -a").split() == [".history", "fib.crisp", "welcome.txt"]
+    assert m.run("ls -a").split() == [".history", "examples/", "fib.crisp", "welcome.txt"]
     # with the keyboard: take the first line to the end
     m.send("edit welcome.txt\r")
     m.wait_for("1:1")

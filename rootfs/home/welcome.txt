@@ -1,4 +1,10 @@
 Welcome to BlackBoldOS!
 
+  help                         all commands, 'help ls' tells more about one
+  edit hello.crisp             write a program, F5 runs it
+  crisp                        try things out, line by line
+  examples/mandelbrot.crisp    a picture
+  examples/life.crisp          something that moves, ctrl-c stops it
+
 This file lives on a real disk with a real filesystem. Change it, switch the
 machine off, and it is still there tomorrow.

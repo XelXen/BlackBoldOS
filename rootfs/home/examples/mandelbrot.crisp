@@ -1,0 +1,40 @@
+// the mandelbrot set in colors, needs a terminal that has all of them
+let width = 100;
+let height = 34;
+let depth = 80;
+
+// how long a point stays close
+fn steps(a, b) {
+  let x = 0;
+  let y = 0;
+  let n = 0;
+  while (n < depth && x * x + y * y < 4) {
+    let next = x * x - y * y + a;
+    y = 2 * x * y + b;
+    x = next;
+    n = n + 1;
+  }
+  return n;
+}
+
+// from blue over red to yellow, and black if it never leaves
+fn color(n) {
+  if (n == depth) { return "\e[0m "; }
+  let t = sqrt(n / depth);
+  let red = floor(min(255, 520 * t));
+  let green = floor(max(0, 400 * t - 150));
+  let blue = floor(max(0, 130 - 160 * abs(t - 0.25)));
+  return "\e[48;2;" + str(red) + ";" + str(min(255, green)) + ";" + str(blue) + "m ";
+}
+
+let row = 0;
+while (row < height) {
+  let line = "";
+  let column = 0;
+  while (column < width) {
+    line = line + color(steps(3.2 * column / width - 2.2, 2.4 * row / height - 1.2));
+    column = column + 1;
+  }
+  print(line + "\e[0m");
+  row = row + 1;
+}

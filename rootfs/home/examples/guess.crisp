@@ -1,0 +1,12 @@
+// guess the number
+let secret = floor(rand() * 100) + 1;
+let tries = 0;
+print("i picked a number from 1 to 100");
+while (true) {
+  let line = input("your guess: ");
+  if (line == nil || line == "q") { print("it was", secret); break; }
+  tries = tries + 1;
+  let guess = num(line);
+  if (guess == secret) { print("yes! tries:", tries); break; }
+  if (guess < secret) { print("higher"); } else { print("lower"); }
+}

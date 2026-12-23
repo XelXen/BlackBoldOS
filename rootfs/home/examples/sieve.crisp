@@ -1,0 +1,23 @@
+// primes below a limit: crisp sieve.crisp 100
+let limit = 50;
+if (len(args()) > 0) { limit = num(args()[0]); }
+
+let prime = [];
+while (len(prime) < limit) { push(prime, len(prime) > 1); }
+
+let i = 2;
+while (i * i < limit) {
+  if (prime[i]) {
+    let j = i * i;
+    while (j < limit) { prime[j] = false; j = j + i; }
+  }
+  i = i + 1;
+}
+
+let found = [];
+i = 0;
+while (i < limit) {
+  if (prime[i]) { push(found, i); }
+  i = i + 1;
+}
+print(found);

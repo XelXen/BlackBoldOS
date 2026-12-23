@@ -1,0 +1,50 @@
+// conway's game of life. what leaves on one side comes back on the other:
+//   crisp life.crisp 100
+let generations = 200;
+if (len(args()) > 0) { generations = num(args()[0]); }
+let width = 40;
+let height = 20;
+
+let cells = [];
+while (len(cells) < width * height) { push(cells, rand() < 0.3); }
+
+fn alive(x, y) {
+  if (cells[(y + height) % height * width + (x + width) % width]) { return 1; }
+  return 0;
+}
+
+fn next() {
+  let new = [];
+  let y = 0;
+  while (y < height) {
+    let x = 0;
+    while (x < width) {
+      let around = alive(x - 1, y - 1) + alive(x, y - 1) + alive(x + 1, y - 1)
+        + alive(x - 1, y) + alive(x + 1, y)
+        + alive(x - 1, y + 1) + alive(x, y + 1) + alive(x + 1, y + 1);
+      push(new, around == 3 || around == 2 && alive(x, y) == 1);
+      x = x + 1;
+    }
+    y = y + 1;
+  }
+  return new;
+}
+
+fn show() {
+  let picture = "\e[H";                       // to the top left corner
+  let i = 0;
+  while (i < len(cells)) {
+    if (cells[i]) { picture = picture + "\e[32m● "; } else { picture = picture + "\e[90m· "; }
+    i = i + 1;
+    if (i % width == 0) { picture = picture + "\n"; }
+  }
+  print(picture + "\e[0m");
+}
+
+print("\e[2J");                               // an empty screen
+while (generations > 0) {
+  show();
+  sleep(0.1);
+  cells = next();
+  generations = generations - 1;
+}

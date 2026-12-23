@@ -1,0 +1,58 @@
+// a list in a file, so it is still there tomorrow:
+//   crisp notes.crisp                 show it
+//   crisp notes.crisp add buy milk    one more
+//   crisp notes.crisp done 2          one less
+let file = "notes.txt";
+
+fn lines(text) {
+  let all = [];
+  let start = 0;
+  let i = 0;
+  while (i < len(text)) {
+    if (text[i] == "\n") { push(all, slice(text, start, i)); start = i + 1; }
+    i = i + 1;
+  }
+  return all;
+}
+
+fn save(notes) {
+  let text = "";
+  let i = 0;
+  while (i < len(notes)) { text = text + notes[i] + "\n"; i = i + 1; }
+  if (!write(file, text)) { print("can't write", file); exit(1); }
+}
+
+fn show(notes) {
+  let i = 0;
+  while (i < len(notes)) { print(str(i + 1) + ". " + notes[i]); i = i + 1; }
+  if (i == 0) { print("nothing to do"); }
+}
+
+let words = args();
+let command = "";
+if (len(words) > 0) { command = words[0]; }
+
+let notes = [];
+let text = read(file);
+if (text != nil) { notes = lines(text); }
+
+if (command == "add" && len(words) > 1) {
+  let note = words[1];
+  let i = 2;
+  while (i < len(words)) { note = note + " " + words[i]; i = i + 1; }
+  push(notes, note);
+  save(notes);
+} else if (command == "done" && len(words) == 2) {
+  let left = [];
+  let i = 0;
+  while (i < len(notes)) {
+    if (i + 1 != num(words[1])) { push(left, notes[i]); }
+    i = i + 1;
+  }
+  notes = left;
+  save(notes);
+} else if (command != "") {
+  print("usage: notes.crisp [add text | done number]");
+  exit(1);
+}
+show(notes);

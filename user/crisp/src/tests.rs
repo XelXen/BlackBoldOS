@@ -102,6 +102,19 @@ fn language() {
     });
 }
 
+/// what is on every new disk. some wait for input or never end, so nobody runs them here
+#[test]
+fn examples() {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../rootfs/home/examples");
+    for file in std::fs::read_dir(dir).unwrap() {
+        let file = file.unwrap().path();
+        if file.extension().is_some_and(|e| e == "crisp") {
+            let source = std::fs::read(&file).unwrap();
+            assert!(parse(&source, &mut Globals::default()).is_ok(), "{}", file.display());
+        }
+    }
+}
+
 #[test]
 fn unexpected_characters() {
     // the same as in go

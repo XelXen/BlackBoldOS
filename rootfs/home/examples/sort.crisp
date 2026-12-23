@@ -1,0 +1,22 @@
+// quicksort, works on numbers and on strings
+fn sort(list) {
+  if (len(list) < 2) { return list; }
+  let pivot = list[0];
+  let less = [];
+  let more = [];
+  let i = 1;
+  while (i < len(list)) {
+    if (list[i] < pivot) { push(less, list[i]); } else { push(more, list[i]); }
+    i = i + 1;
+  }
+  return join(push(sort(less), pivot), sort(more));
+}
+
+fn join(a, b) {
+  let i = 0;
+  while (i < len(b)) { push(a, b[i]); i = i + 1; }
+  return a;
+}
+
+print(sort([5, 3, 9, 1, 5, 2]));
+print(sort(["pear", "apple", "fig"]));
