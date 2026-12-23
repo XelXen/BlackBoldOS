@@ -1,0 +1,5 @@
+[package]
+name = "abi"
+version = "0.2.0"
+edition = "2021"
+description = "What the BlackBoldOS kernel and its programs agree on"

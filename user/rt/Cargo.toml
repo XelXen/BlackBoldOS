@@ -1,0 +1,11 @@
+[package]
+name = "rt"
+version = "0.2.0"
+edition = "2021"
+description = "What every BlackBoldOS program needs: memory, files, printing, other programs, keys"
+
+[dependencies]
+abi = { path = "../../crates/abi" }
+
+[dev-dependencies]
+term = { path = "../../crates/term" }
