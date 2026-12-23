@@ -1,6 +1,6 @@
 //! What every BlackBoldOS program needs: a start, memory, files, printing, other
-//! programs, keys. `keys` and `line` don't talk to the kernel, so they can be
-//! tested on the computer that builds all of this.
+//! programs, keys. `keys`, `line` and `screen` don't talk to the kernel, so they can
+//! be tested on the computer that builds all of this.
 
 #![no_std]
 
@@ -16,6 +16,7 @@ pub mod keys;
 pub mod line;
 pub mod pattern;
 pub mod process;
+pub mod screen;
 pub mod sys;
 pub mod terminal;
 pub mod time;
