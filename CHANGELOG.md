@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.3 (in progress)
+
+- When the screen gets lower, the lines that no longer fit go to the scrollback. Before they were lost
+
 ## v0.2 (2026-12-23)
 
 - Screen: 1280x800 and up, anti-aliased DejaVu Sans Mono, 24-bit colors, scrollback with shift + page up. Shows the same as the serial line

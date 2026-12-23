@@ -84,6 +84,15 @@ struct Cursor {
 
 const HOME: Cursor = Cursor { x: 0, y: 0, wrap: false, pen: Cell::BLANK };
 
+/// a line that leaves the screen at the top
+fn remember(history: &mut VecDeque<Box<[Cell]>>, row: &[Cell]) {
+    let len = row.iter().rposition(|c| *c != Cell::BLANK).map_or(0, |i| i + 1);
+    if history.len() == HISTORY {
+        history.pop_front();
+    }
+    history.push_back(Box::from(&row[..len]));
+}
+
 pub struct Term {
     cols: usize,
     rows: usize,
@@ -134,7 +143,8 @@ impl Term {
         &self.cells[y * self.cols..(y + 1) * self.cols]
     }
 
-    /// lines above the screen, the newest one last. they can be shorter than the screen
+    /// lines above the screen, the newest one last. they can be shorter than the screen,
+    /// or longer if it was wider once
     pub fn history(&self) -> &VecDeque<Box<[Cell]>> {
         &self.history
     }
@@ -147,9 +157,17 @@ impl Term {
     /// new size, what fits stays where it is
     pub fn resize(&mut self, cols: usize, rows: usize) {
         let (cols, rows) = (cols.max(2), rows.max(2));
-        // keep the line with the cursor on the screen
-        let skip = (self.cursor.y + 1).saturating_sub(rows);
-        let copy = |old: &[Cell]| {
+        // the line with the cursor stays on the screen, so some above it may have to go
+        let above = |cursor: &Cursor| (cursor.y + 1).saturating_sub(rows);
+        let skip = above(&self.cursor);
+        // behind a full-screen program that is a different one. what the program had
+        // there is not worth keeping, it draws everything again
+        let (normal, saved_skip) = match &self.main {
+            Some(main) => (main, above(&self.saved)),
+            None => (&self.cells, skip),
+        };
+        normal.chunks(self.cols).take(saved_skip).for_each(|row| remember(&mut self.history, row));
+        let copy = |old: &[Cell], skip: usize| {
             let mut new = vec![Cell::BLANK; cols * rows];
             for (to, from) in new.chunks_mut(cols).zip(old.chunks(self.cols).skip(skip)) {
                 let n = to.len().min(from.len());
@@ -157,10 +175,10 @@ impl Term {
             }
             new
         };
-        self.cells = copy(&self.cells);
-        self.main = self.main.take().map(|m| copy(&m));
+        self.main = self.main.as_ref().map(|main| copy(main, saved_skip));
+        self.cells = copy(&self.cells, skip);
         (self.cols, self.rows) = (cols, rows);
-        for c in [&mut self.cursor, &mut self.saved] {
+        for (c, skip) in [(&mut self.cursor, skip), (&mut self.saved, saved_skip)] {
             c.x = c.x.min(cols - 1);
             c.y = c.y.saturating_sub(skip).min(rows - 1);
             c.wrap = false;
@@ -289,15 +307,7 @@ impl Term {
         let (bottom, cols) = (self.region.1, self.cols);
         let n = n.min(bottom + 1 - top);
         if top == 0 && self.main.is_none() {
-            for y in 0..n {
-                let row = self.row(y);
-                let len = row.iter().rposition(|c| *c != Cell::BLANK).map_or(0, |i| i + 1);
-                let row = Box::from(&row[..len]);
-                if self.history.len() == HISTORY {
-                    self.history.pop_front();
-                }
-                self.history.push_back(row);
-            }
+            self.cells.chunks(cols).take(n).for_each(|row| remember(&mut self.history, row));
         }
         self.cells.copy_within((top + n) * cols..(bottom + 1) * cols, top * cols);
         self.fill((bottom + 1 - n) * cols, (bottom + 1) * cols);

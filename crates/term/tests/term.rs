@@ -161,6 +161,33 @@ fn resizing() {
 }
 
 #[test]
+fn what_no_longer_fits_goes_to_the_history() {
+    let past = |t: &Term| -> Vec<String> {
+        t.history().iter().map(|line| line.iter().map(|c| c.ch).collect()).collect()
+    };
+    let mut t = after("one\r\ntwo\r\nthree\r\nfour");
+    t.resize(4, 2);
+    assert_eq!(past(&t), ["one", "two"]);
+    t.write(b"\r\n5");
+    assert_eq!(past(&t), ["one", "two", "thre"]);
+
+    // a full-screen program at its first line, and behind it a prompt in the last one
+    let mut t = after("1\r\n2\r\n3\r\n> \x1b[?1049hX");
+    t.write(b"\x1b[HY");
+    t.resize(10, 2);
+    assert_eq!((screen(&t), past(&t)), (vec!["Y".into()], vec!["1".into(), "2".into()]));
+    t.write(b"\x1b[?1049l!");
+    assert_eq!(screen(&t), ["3", "> !"]);
+
+    // the other way round. what the program had in its first lines is not worth keeping
+    let mut t = after("> \x1b[?1049h\x1b[Hgone\x1b[4;1HX");
+    t.resize(10, 2);
+    assert_eq!((screen(&t), past(&t)), (vec!["".into(), "X".into()], vec![]));
+    t.write(b"\x1b[?1049l!");
+    assert_eq!(screen(&t), ["> !"]);
+}
+
+#[test]
 fn changes_are_reported_once() {
     let mut t = after("");
     assert_eq!(t.take_changes(), (0, 4));
