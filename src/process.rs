@@ -216,7 +216,8 @@ pub fn run() -> ! {
         keep_a_shell();
         crate::housekeeping();
         cpu::set_interrupts(false);
-        // the one after the last one, so that everybody gets a turn
+        // the one after the last one, so that everybody gets a turn. but who has to end
+        // goes first, nobody should see it any more
         let next = {
             let mut able = table().iter_mut().filter_map(|p| can_run(p).then_some(p.pid));
             let first = able.next();
@@ -225,7 +226,8 @@ pub fn run() -> ! {
                 _ => first,
             }
         };
-        let Some(pid) = next else {
+        let doomed = table().iter().find(|p| p.end.is_some() && !matches!(p.state, State::Ended(_)));
+        let Some(pid) = doomed.map(|p| p.pid).or(next) else {
             // checked with interrupts off, so whatever comes now ends the sleep
             cpu::sleep();
             continue;
@@ -384,6 +386,7 @@ pub fn end_group(group: u32) {
 pub fn kill(pid: u32) -> Result<(), Error> {
     let p = find(pid).filter(|p| !matches!(p.state, State::Ended(_)));
     p.ok_or(Error::NoChild)?.end = Some(status::KILLED);
+    OVERDUE.store(true, Relaxed); // so that it is gone when this call returns
     Ok(())
 }
 
