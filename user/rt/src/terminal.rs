@@ -66,14 +66,19 @@ impl Keys {
         loop {
             if let Some((key, len)) = keys::parse(&self.bytes) {
                 self.bytes.drain(..len);
-                if key.code != Code::Unknown {
-                    return Ok(key);
+                match key.code {
+                    Code::Unknown => continue,
+                    Code::Size(..) => {
+                        // it has to fit on the computer's own screen too
+                        let (columns, rows) = size();
+                        return Ok(Key::new(Code::Size(columns as u16, rows as u16)));
+                    }
+                    _ => return Ok(key),
                 }
-                continue;
             }
             // the start of something longer comes in one go. so if nothing follows, then
-            // it was only the escape key
-            if !self.bytes.is_empty() && !sys::poll(self.fd, 40)? {
+            // it was only the escape key, or alt with [ or O
+            if matches!(self.bytes[..], [0x1B] | [0x1B, _]) && !sys::poll(self.fd, 40)? {
                 self.bytes.remove(0);
                 return Ok(Key::new(Code::Escape));
             }

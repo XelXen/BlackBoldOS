@@ -103,11 +103,14 @@ fn escape(bytes: &[u8]) -> Option<(Key, usize)> {
         let (key, len) = parse(&bytes[1..])?;
         return Some((Key { alt: true, ..key }, 1 + len));
     }
-    let end = rest.iter().position(|b| (0x40..=0x7E).contains(b));
+    let end = rest.iter().position(|b| (0x40..=0x7E).contains(b) || *b == 0x1B);
     let Some(end) = end else {
         // nothing sensible is that long
         return if rest.len() < 32 { None } else { Some((Key::new(Unknown), bytes.len())) };
     };
+    if rest[end] == 0x1B {
+        return Some((Key::new(Unknown), 2 + end)); // broken off, the next one starts here
+    }
     let mut numbers = [0u16; 3];
     for (n, text) in numbers.iter_mut().zip(rest[..end].split(|b| *b == b';')) {
         *n = core::str::from_utf8(text).ok().and_then(|t| t.parse().ok()).unwrap_or(0);

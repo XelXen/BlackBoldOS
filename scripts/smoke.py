@@ -112,6 +112,50 @@ def paste(m):
 
 
 @test
+def resize(m):
+    """the terminal at the other end can get a new size whenever it wants"""
+    boot(m)
+    size = lambda columns, rows: f"\x1b[8;{rows};{columns}t"
+    screen = lambda: m.run("cat /proc/screen").split("pixels, ")[1].split(" letters")[0]
+    assert screen() == "128 x 40"
+    m.send("seq 500 | less\r")
+    m.wait_for(" line 39 of 500")
+    for n in range(8):
+        # it comes in pieces of 8 letters, cut somewhere else each time. and the keys around
+        # it still count: this closes the search again and goes down by one line
+        close = [size(100, 20 + n), "\x1b"]
+        m.send("/" + "x" * n + "".join(close if n % 2 else close[::-1]) + "\x1b[B")
+        m.wait_for(f" line {20 + 2 * n} of 500")
+    m.send(size(200, 100))  # there is no room for that on the screen
+    m.wait_for(" line 47 of 500")
+    m.send("\x1b")  # could be the start of one, but doesn't wait for the rest
+    m.wait_for("/home> ")
+    assert screen() == "128 x 40"
+    # it is not "any key". then x would be in the text, and the editor would ask about it
+    m.send("echo 'print(1 + 2);' > a.crisp; edit a.crisp\r")
+    m.wait_for("1:1")
+    m.send("\x1b[15~")
+    m.wait_for("press any key")
+    m.send(size(100, 30) + "x\x11")
+    m.wait_for("/home> ")
+    assert screen() == "100 x 30"
+    # programs that only want lines don't notice anything, not even half of it
+    m.send("cat > a\rone ")
+    time.sleep(1.2)
+    m.send("\x1b")
+    time.sleep(0.2)
+    m.send(size(80, 20)[1:] + "word\ran\x1b" + size(90, 25) + "other\r\x04")
+    m.wait_for("/home> ")
+    assert m.run("cat a") == "one word\nanother\n"
+    assert screen() == "90 x 25"
+    # and it counts at once, not only at the next prompt
+    m.send("echo now; sleep 0.5; cat /proc/screen\r")
+    m.wait_for("\nnow\n")
+    m.send(size(70, 15))
+    assert " 70 x 15 letters" in m.wait_for("\n/home> ")
+
+
+@test
 def shell(m):
     boot(m)
     missing = "cat: nope: no such file or directory\n"

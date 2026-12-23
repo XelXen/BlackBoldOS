@@ -5,7 +5,6 @@ use crate::lock::{IrqLock, Lock};
 use crate::process::{self, wait};
 use crate::{screen, serial, time};
 use abi::Error;
-use alloc::format;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 
@@ -78,22 +77,96 @@ pub fn input(bytes: &[u8]) {
     }
 }
 
-/// asking the terminal at the other end of the serial line for its size: send the
-/// cursor far away, then ask where it ended up. "ESC [ rows ; cols R" comes back
-struct Question {
-    /// don't hold back input any longer than this
-    until: u64,
-    answer: [u8; 12],
+/// the terminal at the other end of the serial line has a size too. it comes in two ways:
+/// "ESC [ rows ; cols R" if we asked, that is only for us. and "ESC [ 8 ; rows ; cols t"
+/// whenever there is a new one. that is a key like any other, we only have a look at it
+struct Report {
+    /// what may be one, as far as it came
+    bytes: [u8; 16],
     len: usize,
+    /// so many of these bytes are with the programs already
+    passed: usize,
+    /// don't hold back the others any longer than this. 0 if we didn't ask
+    until: u64,
     size: Option<(usize, usize)>,
 }
 
-static QUESTION: IrqLock<Question> = IrqLock::new(Question { until: 0, answer: [0; 12], len: 0, size: None });
+static REPORT: IrqLock<Report> =
+    IrqLock::new(Report { bytes: [0; 16], len: 0, passed: 0, until: 0, size: None });
 
+/// send the cursor far away, then ask where it ended up
 fn ask_size() {
     if serial::present() {
-        QUESTION.lock().until = time::now() + 1_000_000_000;
+        REPORT.lock().until = time::now() + 1_000_000_000;
         serial::write(b"\x1b7\x1b[999;999H\x1b[6n\x1b8");
+    }
+}
+
+impl Report {
+    /// the next byte from the serial line
+    fn feed(&mut self, b: u8) {
+        if b == 0x1B {
+            self.pass_on(); // something new starts here
+            (self.len, self.passed) = (0, 0);
+        } else if self.len == 0 {
+            return input(&[b]);
+        }
+        self.bytes[self.len] = b;
+        self.len += 1;
+        let more = match self.len {
+            1 => true,
+            2 => b == b'[',
+            len => (b.is_ascii_digit() || b == b';') && len < self.bytes.len(),
+        };
+        if more {
+            if self.until == 0 {
+                self.pass_on(); // it can't be the answer
+            }
+            return;
+        }
+        self.look();
+        self.pass_on();
+        (self.len, self.passed) = (0, 0);
+    }
+
+    fn pass_on(&mut self) {
+        input(&self.bytes[self.passed..self.len]);
+        self.passed = self.len;
+    }
+
+    /// it is complete. so was it one?
+    fn look(&mut self) {
+        let text = core::str::from_utf8(&self.bytes[2..self.len]).unwrap_or("");
+        let report = text.strip_prefix("8;").and_then(|rest| rest.strip_suffix('t'));
+        // without a question this is F3
+        let answer = text.strip_suffix('R').filter(|_| self.until > 0 && self.passed == 0);
+        let Some(numbers) = report.or(answer) else { return };
+        let Some((rows, cols)) = numbers.split_once(';') else { return };
+        let (Ok(rows), Ok(cols)) = (rows.parse::<u16>(), cols.parse::<u16>()) else { return };
+        let size = Some((cols.into(), rows.into()));
+        // some say 0 when they don't know
+        let new = rows > 0 && cols > 0 && self.size != size;
+        if new {
+            self.size = size;
+            RESIZED.store(true, Relaxed);
+        }
+        if answer.is_some() {
+            if new && RAW.load(Relaxed) {
+                // the program should know. so it gets the other one instead
+                input(b"\x1b[8;");
+                input(numbers.as_bytes());
+                input(b"t");
+            }
+            (self.until, self.passed) = (0, self.len);
+        }
+    }
+
+    /// no answer came, or not all of it. so it was only keys
+    fn stop_waiting(&mut self) {
+        if self.until > 0 && time::now() > self.until {
+            self.until = 0;
+            self.pass_on();
+        }
     }
 }
 
@@ -108,7 +181,7 @@ pub fn serial_ready() {
         if bytes.is_empty() {
             return;
         }
-        bytes.iter().for_each(|b| serial_input(*b));
+        bytes.iter().for_each(|b| REPORT.lock().feed(*b));
     }
     HELD.store(true, Relaxed);
     serial::listen(false);
@@ -121,69 +194,30 @@ fn listen_again() {
     }
 }
 
-fn serial_input(b: u8) {
-    let mut q = QUESTION.lock();
-    if time::now() > q.until && q.len == 0 {
-        return input(&[b]);
-    }
-    let at = q.len;
-    q.answer[at] = b;
-    q.len += 1;
-    let fits = match at {
-        0 => b == 0x1B,
-        1 => b == b'[',
-        _ => b.is_ascii_digit() || b == b';' || b == b'R',
-    };
-    if fits && b == b'R' {
-        let text = core::str::from_utf8(&q.answer[2..at]).unwrap_or("");
-        if let Some((rows, cols)) = text.split_once(';') {
-            if let (Ok(rows), Ok(cols)) = (rows.parse(), cols.parse()) {
-                if q.size != Some((cols, rows)) {
-                    q.size = Some((cols, rows));
-                    RESIZED.store(true, Relaxed);
-                }
-            }
-        }
-        (q.len, q.until) = (0, 0);
-    } else if !fits || q.len == q.answer.len() {
-        // just someone typing
-        let len = core::mem::take(&mut q.len);
-        input(&q.answer[..len]);
-    }
-}
-
-/// the answer didn't come, so what looked like the start of it was the escape key
-fn stop_waiting() {
-    let mut q = QUESTION.lock();
-    if q.len > 0 && time::now() > q.until {
-        let len = core::mem::take(&mut q.len);
-        input(&q.answer[..len]);
-    }
-}
-
-static RESIZED: AtomicBool = AtomicBool::new(false);
-
-/// letters per line and lines, so that it fits on both ends
+/// letters per line and lines, so that it fits on both ends. whoever knows them can count
+/// on the screen having that size too
 pub fn size() -> (usize, usize) {
-    let serial = QUESTION.lock().size;
-    match (screen::room(), serial) {
-        (Some(a), Some(b)) => (a.0.min(b.0).max(10), a.1.min(b.1).max(3)),
+    let serial = REPORT.lock().size;
+    let (cols, rows) = match (screen::room(), serial) {
+        (Some(a), Some(b)) => (a.0.min(b.0), a.1.min(b.1)),
         (a, b) => a.or(b).unwrap_or((80, 24)),
-    }
+    };
+    // programs don't have to cope with less
+    let (cols, rows) = (cols.max(10), rows.max(3));
+    screen::resize(cols, rows);
+    (cols, rows)
 }
+
+/// the other end has a new size, and the screen maybe not yet
+static RESIZED: AtomicBool = AtomicBool::new(false);
 
 // ---- for the kernel's idle moments ----
 
 pub fn refresh() {
-    stop_waiting();
+    REPORT.lock().stop_waiting();
     listen_again();
     if RESIZED.swap(false, Relaxed) {
-        let (cols, rows) = size();
-        screen::resize(cols, rows);
-        if RAW.load(Relaxed) {
-            // tell the program the way xterm reports its size
-            input(format!("\x1b[8;{rows};{cols}t").as_bytes());
-        }
+        size();
     }
     screen::refresh();
 }
@@ -215,7 +249,7 @@ pub fn set_raw(raw: bool) {
         line.typed.clear();
         line.done.clear();
     }
-    if raw && QUESTION.lock().size.is_some() {
+    if raw && REPORT.lock().size.is_some() {
         ask_size(); // it may have changed since last time
     }
 }
@@ -258,11 +292,11 @@ impl Line {
     /// returns true when the line is finished
     fn key(&mut self, b: u8) -> bool {
         match (self.escape, b) {
+            (_, 0x1B) => self.escape = 1, // even if the one before isn't complete
             (1, b'[' | b'O') => self.escape = 2,
             (1, _) => self.escape = 0,
             (2, 0x40..=0x7E) => self.escape = 0,
             (2, _) => {}
-            (_, 0x1B) => self.escape = 1,
             (_, b'\r' | b'\n') => {
                 self.echo.push(b'\n');
                 self.typed.push(b'\n');

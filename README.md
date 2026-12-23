@@ -125,6 +125,8 @@ Memory: the kernel sits in the upper half (`0xffffffff80000000`), every program 
 
 Programs: round robin, a turn is 4 ms at most. The kernel itself is never interrupted by another program, so it needs few locks. Syscalls are `syscall` with the number in `rax`, see `crates/abi`.
 
+Terminal: the screen and the serial line show the same, so everything gets the size that fits on both. The kernel asks the terminal at the other end of the line for its size. That one can also send a new size at any time, like xterm does it: `ESC [ 8 ; rows ; columns t`. For programs that is one more key.
+
 BoldFS: 4 KiB blocks, inodes with direct, single and double indirect pointers (files up to 4 GiB), hard links. Changes are collected for up to a second, then written like this: file contents first, then all changed metadata into the journal with a checksum, then to its real place. After a power cut everything is as it was after the last complete round, only a file that was being written over in place can have some of its new contents already. `edit` writes a new file and swaps it in, so it's always the old text or the new one. `sync` doesn't wait for the second.
 
 Linker aligns `.text`/`.rodata`/`.data`/`.bss` to 4 KiB pages or Limine panics (`PHDRs sharing page`). Requests (base rev 6) live in writable `.data` or the bootloader can't fill `response`. `relocation-model=static` + `code-model=kernel` avoids dynamic PHDRs.
@@ -135,7 +137,7 @@ Linker aligns `.text`/`.rodata`/`.data`/`.bss` to 4 KiB pages or Limine panics (
 python scripts/smoke.py
 ```
 
-Boots a machine for each of the 13 tests, with virtualization and without, several at once, and talks to them over the serial line: commands, typing, the PS/2 keyboard, long pastes, ctrl-c, the editor, all Crisp cases, a pulled plug, a broken disk. Takes about 20 s, exits 0 on `SMOKE PASS`. `smoke.py editor` runs only that one.
+Boots a machine for each of the 14 tests, with virtualization and without, several at once, and talks to them over the serial line: commands, typing, the PS/2 keyboard, long pastes, a new size in the middle of everything, ctrl-c, the editor, all Crisp cases, a pulled plug, a broken disk. Takes about 20 s, exits 0 on `SMOKE PASS`. `smoke.py editor` runs only that one.
 
 What doesn't need a machine is tested on the host (put yours in, `rustc -vV` says it):
 

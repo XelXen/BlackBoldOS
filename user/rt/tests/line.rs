@@ -80,6 +80,12 @@ fn keys_of_a_terminal() {
     assert_eq!(key("\x1b[3;5~"), held(Code::Delete, true, false, false));
     assert_eq!(key("\x1b[Z"), held(Code::Tab, false, false, true));
     assert_eq!(key("\x1b[8;40;128t"), Key::new(Code::Size(128, 40)));
+    // it can come at any time, even after the escape key or half of another one
+    for start in ["\x1b", "\x1b[", "\x1b[1;"] {
+        let bytes = [start, "\x1b[8;40;128t"].concat();
+        let (_, len) = parse(bytes.as_bytes()).unwrap();
+        assert_eq!(&bytes[len..], "\x1b[8;40;128t");
+    }
     assert_eq!(key("\x1b[200~"), Key::new(Code::PasteStart));
     // not complete yet
     for part in ["\x1b", "\x1b[", "\x1b[1;", "\x1bO"] {
