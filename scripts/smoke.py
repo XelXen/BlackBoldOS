@@ -11,7 +11,10 @@ import build, vm
 
 TESTS = {}
 # changes to the disk before the machine starts
-BEFORE = {"rescue": lambda image: disk(image, "rm", "/bin/sh")}
+BEFORE = {
+    "rescue": lambda image: disk(image, "rm", "/bin/sh"),
+    "crisp": lambda image: crisp_cases_on(image),
+}
 
 
 def test(f):
@@ -184,6 +187,107 @@ def selftest(m):
     boot(m)
     report = m.run("/test/selftest", timeout=60)
     assert "SELFTEST PASS" in report, report
+
+
+def crisp_cases():
+    """(name, input, program, output) of everything in tests/crisp"""
+    for file in sorted((build.ROOT / "tests" / "crisp").glob("*.txt")):
+        for case in ("\n" + file.read_text("utf-8")).split("\n=== ")[1:]:
+            name, rest = case.split("\n", 1)
+            keys = ""
+            while rest.startswith("<<< "):
+                line, rest = rest[4:].split("\n", 1)
+                keys += line + "\n"
+            program, wanted = rest.split("\n---\n")
+            yield f"{file.stem}: {name}", keys, program, wanted.removesuffix("\n") + "\n"
+
+
+def crisp_cases_on(image):
+    with tempfile.TemporaryDirectory(prefix="blackbold-") as folder:
+        folder = pathlib.Path(folder)
+        script = ""
+        for i, (_, keys, program, _) in enumerate(crisp_cases()):
+            (folder / f"{i}.crisp").write_text(program, "utf-8", newline="")
+            (folder / f"{i}.in").write_text(keys, "utf-8", newline="")
+            script += f"crisp {i}.crisp < {i}.in; echo '--- end'\n"
+        (folder / "all.sh").write_text(script, "utf-8", newline="")
+        disk(image, "add", folder, "/test/crisp")
+
+
+@test
+def crisp(m):
+    """everything that the version in go can do, and typing in a program"""
+    boot(m)
+    m.send("crisp\r")
+    m.wait_for(">> ")
+    for line, prompt, wanted in [
+        ("fn add(a, b) {", ".. ", ""),
+        ("return a + b; }", ">> ", "<fn>\n"),
+        ("add(1, 2.5)", ">> ", "3.5\n"),
+        ("nope", ">> ", "ERROR: undefined variable: nope (did you forget let?) (line 1)\n"),
+        ('add("ä", "日本")', ">> ", "ä日本\n"),
+    ]:
+        got = m.run(line, prompt=prompt).removesuffix(prompt)
+        assert got == wanted, f"{line} gave {got!r}"
+    m.send("while true { }\r")
+    time.sleep(0.3)
+    m.send("\x03")
+    m.wait_for("\n>> ")
+    m.send("exit(7)\r")
+    m.wait_for("/home> ")
+    assert m.run("echo $?; echo 'print(1 + 1)' | crisp -") == "7\n2\n"
+
+    m.run("cd /test/crisp", prompt="/test/crisp> ")
+    m.run("sh all.sh > out; sync", prompt="/test/crisp> ", timeout=60)
+    m.kill_machine()
+    results = disk(m.disk, "get", "/test/crisp/out").split("--- end\n")
+    cases = list(crisp_cases())
+    assert len(results) == len(cases) + 1 > 100, len(results)
+    for (name, _, program, wanted), got in zip(cases, results):
+        assert got == wanted, f"{name}\n{program}\ngave:   {got!r}\nwanted: {wanted!r}"
+
+
+@test
+def editor(m):
+    boot(m)
+    f5 = "\x1b[15~"
+    m.send("edit fib.crisp\r")
+    m.wait_for("new file")
+    m.send("fn fib(n) {\rif n < 2 { return n; }\rreturn fib(n - 1) + fib(n - 2);\r}\rprint(fib(15));" + f5)
+    m.wait_for("610\n")
+    m.wait_for("press any key")
+    # after a mistake it goes to that line
+    m.send(" \r\rnope;\x1b[1;5H" + f5)
+    m.wait_for("ERROR: undefined variable: nope (did you forget let?) (line 7)\n")
+    m.wait_for("press any key")
+    m.send(" // no")
+    m.wait_for("7:6")
+    m.send(f5)
+    m.wait_for("610\n")
+    m.wait_for("press any key")
+    # endless programs are not the end of the editor
+    m.send(" \x1b[1;5F\rwhile true { }" + f5)
+    m.wait_for("610\n")
+    m.send("\x03\x03")
+    m.wait_for("press any key")
+    m.send(" \x0b\x11")  # deletes the line and wants to quit
+    m.wait_for("fib.crisp?")
+    m.send("y")
+    m.wait_for("/home> ")
+    program = "fn fib(n) {\n  if n < 2 { return n; }\n  return fib(n - 1) + fib(n - 2);\n}\nprint(fib(15));\n\n// nonope;\n"
+    assert m.run("cat fib.crisp") == program
+    assert m.run("ls -a").split() == [".history", "fib.crisp", "welcome.txt"]
+    # with the keyboard: take the first line to the end
+    m.send("edit welcome.txt\r")
+    m.wait_for("1:1")
+    m.keys("shift-down", "ctrl-x", "ctrl-end", "ctrl-v", "ctrl-s")
+    m.wait_for("saved")
+    # it said saved, so nothing can happen to it any more
+    m.kill_machine()
+    report = disk(m.disk, "check")
+    assert "no problems" in report, report
+    first, *rest = (build.ROOT / "rootfs/home/welcome.txt").read_text("utf-8").splitlines()
+    assert disk(m.disk, "get", "/home/welcome.txt").splitlines() == [*rest, first]
 
 
 @test

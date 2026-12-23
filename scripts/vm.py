@@ -1,5 +1,5 @@
 """Start BlackBoldOS in QEMU and talk to it. Used by run.py and the tests."""
-import json, os, pathlib, re, shutil, socket, subprocess, sys, tempfile, time
+import codecs, json, os, pathlib, re, shutil, socket, subprocess, sys, tempfile, time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -82,7 +82,8 @@ class Machine:
         self.command("qmp_capabilities")
         self.output = ""  # everything since boot
         self.seen = 0  # wait_for looks only behind this
-        self.partial = b""
+        # a letter can take several bytes, and they don't have to arrive together
+        self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
 
     def __enter__(self):
         return self
@@ -111,8 +112,7 @@ class Machine:
         if not data:
             time.sleep(min(seconds, 0.05))  # switched off
             return False
-        self.output += (self.partial + data).decode("utf-8", "replace")
-        self.partial = b""
+        self.output += self.decoder.decode(data)
         return True
 
     def wait_for(self, text, timeout=10):
