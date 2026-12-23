@@ -1,0 +1,9 @@
+[package]
+name = "tools"
+version = "0.2.0"
+edition = "2021"
+description = "The small commands of BlackBoldOS. Every file in src/bin becomes a program in /bin, and the comment at its top is what help shows"
+autotests = false
+
+[dependencies]
+rt = { path = "../rt" }
