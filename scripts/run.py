@@ -19,7 +19,7 @@ def main():
     if not args.no_build:
         build.build()
 
-    cmd = vm.command(vm.ROOT / "esp", accel=args.accel, memory=args.memory)
+    cmd = vm.command(vm.ROOT / "esp", build.DISK, accel=args.accel, memory=args.memory)
     if args.serial:
         cmd += ["-display", "none", "-chardev", "stdio,id=serial,signal=off", "-serial", "chardev:serial"]
         print("'halt' switches it off again")

@@ -5,7 +5,7 @@
 
 Every test gets its own machine. Several run at the same time.
 """
-import argparse, concurrent.futures, sys, time, traceback
+import argparse, concurrent.futures, pathlib, shutil, subprocess, sys, tempfile, time, traceback
 
 import build, vm
 
@@ -20,7 +20,15 @@ def test(f):
 def boot(m):
     m.wait_for("boot ok", 30)
     m.wait_for("idt ok")
+    m.wait_for("disk ok")
     m.wait_for("> ")
+
+
+def disk(m, *args):
+    """look into the disk image of a machine from the outside"""
+    r = subprocess.run([build.disk_tool(), args[0], m.disk, *args[1:]], capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr
+    return r.stdout
 
 
 @test
@@ -58,10 +66,23 @@ def keyboard(m):
 
 
 @test
+def files(m):
+    boot(m)
+    assert "BlackBold" in m.run("disk")
+    assert "home/" in m.run("ls")
+    assert "Welcome to BlackBoldOS!" in m.run("cat /home/welcome.txt")
+    assert "no such file" in m.run("cat /nope")
+    m.kill_machine()
+    assert "not shut down properly" in disk(m, "check")
+
+
+@test
 def power_off(m):
     boot(m)
     m.send("halt\r")
     assert m.exited(), "still running"
+    report = disk(m, "check")
+    assert "no problems" in report and "properly" not in report, report
 
 
 @test
@@ -72,14 +93,17 @@ def panic_message(m):
     m.wait_for("you asked for it")
 
 
-def run(name, accel):
+def run(name, accel, template):
     start = time.time()
-    try:
-        with vm.Machine(accel=accel) as m:
-            TESTS[name](m)
-        result = None
-    except Exception:
-        result = traceback.format_exc()
+    with tempfile.TemporaryDirectory(prefix="blackbold-", ignore_cleanup_errors=True) as folder:
+        try:
+            image = pathlib.Path(folder) / "disk.img"
+            shutil.copy(template, image)
+            with vm.Machine(image, accel) as m:
+                TESTS[name](m)
+            result = None
+        except Exception:
+            result = traceback.format_exc()
     return name, accel, time.time() - start, result
 
 
@@ -91,10 +115,13 @@ def main():
     args = p.parse_args()
     if not args.no_build:
         build.build()
+    folder = tempfile.TemporaryDirectory(prefix="blackbold-")
+    template = pathlib.Path(folder.name) / "disk.img"  # not the user's one
+    build.make_disk(template)
     failed = 0
     with concurrent.futures.ThreadPoolExecutor(6) as pool:
         accels = [args.accel] if args.accel else vm.accelerators()
-        jobs = [pool.submit(run, t, a) for t in args.tests or TESTS for a in accels]
+        jobs = [pool.submit(run, t, a, template) for t in args.tests or TESTS for a in accels]
         for job in concurrent.futures.as_completed(jobs):
             name, accel, seconds, error = job.result()
             print(f"{'FAIL' if error else 'PASS'}: {name} on {accel}, {seconds:.1f} s", flush=True)

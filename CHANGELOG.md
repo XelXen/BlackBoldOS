@@ -10,7 +10,9 @@
 - All exceptions handled, panics show registers, on the screen too
 - ACPI power off and reboot, APIC timer, clock from TSC + firmware date
 - Limine base revision 6
-- BoldFS (`crates/boldfs`): crash-safe filesystem, tested on the host with a power cut at every write. Not used by the kernel yet
+- BoldFS (`crates/boldfs`): crash-safe filesystem, tested on the host with a power cut at every write
+- AHCI (SATA) driver, mounts the first BoldFS disk or GPT partition it finds
+- `tools/disk` makes disk images on the host and looks into them, `scripts/build.py` uses it for `disk.img`
 - `scripts/smoke.py` waits for answers instead of sleeping, one machine per test, several at once: 7 s instead of 16
 
 ## v0.1-dev (unreleased -> 2026-10-11)

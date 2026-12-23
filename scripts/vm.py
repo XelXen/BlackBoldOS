@@ -62,6 +62,7 @@ class Machine:
         self.dir = tempfile.TemporaryDirectory(prefix="blackbold-")
         own_esp = pathlib.Path(self.dir.name) / "esp"  # the firmware writes into it
         shutil.copytree(esp, own_esp)
+        self.disk = disk
         doors = []
         cmd = command(own_esp, disk, accel, memory) + ["-display", "none", *extra]
         for option in ("-serial", "-qmp"):
@@ -159,9 +160,13 @@ class Machine:
         except subprocess.TimeoutExpired:
             return False
 
-    def kill(self):
+    def kill_machine(self):
+        """pull the plug"""
         self.process.kill()
         self.process.wait()
+
+    def kill(self):
+        self.kill_machine()
         self.serial.close()
         self.qmp.close()
         self.log.close()

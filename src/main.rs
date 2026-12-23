@@ -7,14 +7,17 @@ extern crate alloc;
 #[macro_use]
 mod log;
 mod acpi;
+mod ahci;
 mod apic;
 mod cpu;
+mod disk;
 mod gdt;
 mod idt;
 mod keyboard;
 mod limine;
 mod lock;
 mod mem;
+mod pci;
 mod screen;
 mod serial;
 mod shell;
@@ -57,6 +60,7 @@ extern "C" fn main() -> ! {
     serial::enable_irq();
     time::start_ticking();
     cpu::set_interrupts(true);
+    disk::init();
     tty::init();
     shell::run()
 }
@@ -65,6 +69,7 @@ extern "C" fn main() -> ! {
 pub fn wait(ready: impl Fn() -> bool) -> Option<()> {
     loop {
         tty::refresh();
+        disk::refresh();
         if tty::INTERRUPT.swap(false, Relaxed) {
             return None;
         }

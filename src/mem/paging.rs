@@ -64,20 +64,25 @@ pub fn entry(root: u64, addr: u64, create: bool) -> Option<&'static mut u64> {
     Some(&mut table(at)[index(addr, 0)])
 }
 
-/// is there anything at this kernel address?
-fn mapped(addr: u64) -> bool {
+/// physical address behind a kernel address, None if there is nothing
+pub fn translate(addr: u64) -> Option<u64> {
     let mut at = cpu::cr3();
     for level in (0..=3).rev() {
         let e = table(at)[index(addr, level)];
         if e & PRESENT == 0 {
-            return false;
+            return None;
         }
-        if level > 0 && e & LARGE != 0 {
-            return true;
+        if level == 0 || e & LARGE != 0 {
+            let inside = (1u64 << (12 + 9 * level)) - 1;
+            return Some(e & ADDRESS & !inside | addr & inside);
         }
         at = e;
     }
-    true
+    None
+}
+
+fn mapped(addr: u64) -> bool {
+    translate(addr).is_some()
 }
 
 fn map(addr: u64, phys: u64, flags: u64) {

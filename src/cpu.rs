@@ -12,6 +12,17 @@ pub unsafe fn inb(port: u16) -> u8 {
     value
 }
 
+/// the same port for every byte
+pub unsafe fn outsb(port: u16, bytes: &[u8]) {
+    asm!(
+        "rep outsb",
+        in("dx") port,
+        inout("rsi") bytes.as_ptr() => _,
+        inout("rcx") bytes.len() => _,
+        options(readonly, nostack, preserves_flags)
+    );
+}
+
 pub unsafe fn outw(port: u16, value: u16) {
     asm!("out dx, ax", in("dx") port, in("ax") value, options(nomem, nostack, preserves_flags));
 }

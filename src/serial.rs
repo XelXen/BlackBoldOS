@@ -1,6 +1,6 @@
 // serial COM1
 
-use crate::cpu::{inb, outb};
+use crate::cpu::{inb, outb, outsb};
 use core::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 const COM1: u16 = 0x3F8;
@@ -53,9 +53,8 @@ pub fn write(bytes: &[u8]) {
                 return;
             }
         }
-        for b in part {
-            unsafe { outb(COM1, *b) };
-        }
+        // one instruction for all of them. a virtual machine stops for each one
+        unsafe { outsb(COM1, part) };
     }
 }
 

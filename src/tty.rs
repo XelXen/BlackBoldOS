@@ -28,19 +28,20 @@ pub static INTERRUPT: AtomicBool = AtomicBool::new(false);
 
 pub fn write(bytes: &[u8]) {
     // terminals want \r\n, programs only write \n
-    for (i, line) in bytes.split(|b| *b == b'\n').enumerate() {
-        if i > 0 {
-            both(b"\r\n");
+    let mut out = [0u8; 512];
+    for part in bytes.chunks(out.len() / 2) {
+        let mut len = 0;
+        for &b in part {
+            if b == b'\n' {
+                out[len] = b'\r';
+                len += 1;
+            }
+            out[len] = b;
+            len += 1;
         }
-        if !line.is_empty() {
-            both(line);
-        }
+        serial::write(&out[..len]);
+        screen::write(&out[..len]);
     }
-}
-
-fn both(bytes: &[u8]) {
-    serial::write(bytes);
-    screen::write(bytes);
 }
 
 // ---- input, from interrupts ----
