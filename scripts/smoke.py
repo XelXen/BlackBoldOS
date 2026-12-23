@@ -153,6 +153,7 @@ def tools(m):
         ("du -s z", "      20 KiB  z\n"),
         ("cp z y; mkdir z; ls z", "cp: z: is a directory, use -r\nmkdir: z: already exists\nb/  x2\n"),
         ("rm -r z; ls", "welcome.txt  y\n"),
+        ("grep -l Welcome *.txt y; grep -rl nonsense /share || echo none", "welcome.txt\nnone\n"),
         ("ls -x", "ls: no option -x, try: help ls\n"),
         ("stat y | head -2; stat /dev/null", "y: file\n  size      6 bytes, 4 KiB on the disk\n/dev/null: device\n  size      0 bytes, 0 KiB on the disk\n"),
     )

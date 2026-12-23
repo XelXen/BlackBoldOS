@@ -1,8 +1,9 @@
-//! grep [-incvr] pattern [files...]: lines that have something in them
+//! grep [-inclvr] pattern [files...]: lines that have something in them
 //!
 //!   -i   upper and lower case are the same
 //!   -n   with line numbers
 //!   -c   only count them
+//!   -l   only the names of the files
 //!   -v   the lines that don't have it
 //!   -r   directories too, with everything in them
 //!
@@ -27,7 +28,7 @@ struct Search {
 }
 
 fn main() -> Result<i32, String> {
-    let mut options = options("incvr")?;
+    let mut options = options("inclvr")?;
     if options.rest.is_empty() {
         return Err("what should I look for?".into());
     }
@@ -65,6 +66,10 @@ impl Search {
                 continue;
             }
             self.found = true;
+            if self.options.has('l') {
+                println!("{name}");
+                return Ok(());
+            }
             count += 1;
             if self.options.has('c') {
                 continue;
@@ -81,7 +86,7 @@ impl Search {
                 println!("{line}");
             }
         }
-        if self.options.has('c') {
+        if self.options.has('c') && !self.options.has('l') {
             if self.names {
                 print!("{name}:");
             }
