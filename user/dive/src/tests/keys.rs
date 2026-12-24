@@ -11,56 +11,63 @@ use std::vec::Vec;
 use std::{format, vec};
 use term::{Color, Term};
 
-struct Window {
+pub struct Window {
     diver: Diver,
     screen: Screen,
-    term: Term,
+    pub term: Term,
     /// in ms
-    now: u64,
+    pub now: u64,
 }
 
-const UP: &str = "\x1b[A";
-const DOWN: &str = "\x1b[B";
-const RIGHT: &str = "\x1b[C";
-const LEFT: &str = "\x1b[D";
+pub const UP: &str = "\x1b[A";
+pub const DOWN: &str = "\x1b[B";
+pub const RIGHT: &str = "\x1b[C";
+pub const LEFT: &str = "\x1b[D";
 const ENTER: &str = "\r";
 const TAB: &str = "\t";
 const ESCAPE: &str = "\x1b";
 const CHOOSING: &str = " arrows: choose  enter: zoom in  esc: never mind ";
 
+/// without those that nobody gets
+pub fn keys_of(text: &str) -> Vec<Key> {
+    let mut bytes = text.as_bytes();
+    let mut keys = vec![];
+    while !bytes.is_empty() {
+        let (key, len) = parse(bytes).unwrap_or((Key::new(Code::Escape), 1));
+        bytes = &bytes[len..];
+        keys.push(key);
+    }
+    keys.retain(|key| key.code != Code::Unknown);
+    keys
+}
+
 impl Window {
-    fn new(columns: usize, rows: usize, way: &[[bool; 2]]) -> Window {
+    pub fn new(columns: usize, rows: usize, way: &[[bool; 2]]) -> Window {
         let (screen, term) = (Screen::new(columns, rows), Term::new(columns, rows));
         let mut window = Window { diver: Diver::new(columns, rows, way), screen, term, now: 5000 };
         window.draw();
         window
     }
 
-    /// says what the last one was good for
-    fn keys(&mut self, input: &str) -> Wish {
-        let mut bytes = input.as_bytes();
+    /// all of these come at once. says what the last one was good for
+    pub fn keys(&mut self, input: &str) -> Wish {
         let mut wish = Wish::Nothing;
-        while !bytes.is_empty() {
-            let (key, len) = parse(bytes).unwrap_or((Key::new(Code::Escape), 1));
-            bytes = &bytes[len..];
+        for key in keys_of(input) {
             if key.code == Code::Enter {
                 self.diver.picture().sketch(&mut || true);
             }
-            // nobody gets these
-            if key.code != Code::Unknown {
-                wish = self.diver.key(key, self.now);
-            }
+            wish = self.diver.key(key, self.now);
             if let Code::Size(columns, rows) = key.code {
                 let (columns, rows) = (columns as usize, rows as usize);
                 (self.screen, self.term) = (Screen::new(columns, rows), Term::new(columns, rows));
             }
-            self.draw();
         }
+        self.draw();
         wish
     }
 
     /// calculates until nothing is missing
-    fn finish(&mut self) -> &mut Window {
+    pub fn finish(&mut self) -> &mut Window {
         self.diver.picture().work(&mut || true);
         self.draw();
         self

@@ -25,20 +25,16 @@
 #![no_std]
 #![no_main]
 
-use dive::diver::{Diver, Wish};
+use dive::diver::Diver;
+use dive::follow::{follow, World};
 use dive::picture::Picture;
 use dive::view::View;
-use rt::keys::Code;
+use rt::keys::Key;
 use rt::screen::Screen;
 use rt::terminal::{size, Keys, Raw};
 use rt::*;
 
 rt::main!(main);
-
-/// a key doesn't have to wait longer than this for a portion of work
-const PORTION: u64 = 8_000_000;
-/// holding down enter makes it as busy as this, but not busier
-const PATIENCE: u64 = 200_000_000;
 
 /// 1 and 2 are the upper quarters, 3 and 4 the lower ones
 fn way(text: &str) -> Result<Vec<[bool; 2]>, String> {
@@ -92,53 +88,29 @@ fn dive(way: &[[bool; 2]]) -> Result<(), String> {
     let mut diver = Diver::new(columns, rows, way);
     let _raw = Raw::new();
     print!("\x1b[?1049h\x1b[?25l\x1b[?1000h\x1b[?1006h");
-    let result = follow(&mut diver, Screen::new(columns, rows));
+    let result = follow(&mut diver, Screen::new(columns, rows), &mut Terminal(Keys::new(0)));
     print!("\x1b[?1006l\x1b[?1000l\x1b[?25h\x1b[m\x1b[?1049l");
     io::flush();
     result
 }
 
-fn follow(diver: &mut Diver, mut screen: Screen) -> Result<(), String> {
-    let mut keys = Keys::new(0);
-    let mut out = String::new();
-    // something has changed that isn't on the screen yet, and it has to be there at once
-    let (mut is_old, mut is_urgent) = (true, false);
-    let mut next_drawing = 0;
-    loop {
-        let mut first = None;
-        while keys.waiting() || diver.picture().done && !is_old {
-            let key = keys.next_key().map_err(|e| e.to_string())?;
-            let now = time::uptime();
-            if key.code == Code::Enter {
-                if now - *first.get_or_insert(now) > PATIENCE {
-                    continue;
-                }
-                diver.picture().sketch(&mut || time::uptime() < now + 4 * PORTION);
-            }
-            match diver.key(key, now / 1_000_000) {
-                Wish::Nothing => {}
-                Wish::Draw => (is_old, is_urgent) = (true, true),
-                Wish::End => return Ok(()),
-            }
-            if let Code::Size(columns, rows) = key.code {
-                screen = Screen::new(columns as usize, rows as usize);
-            }
-        }
-        let now = time::uptime();
-        if is_urgent || is_old && (now >= next_drawing || diver.picture().done) {
-            diver.draw(&mut screen);
-            screen.show(None, &mut out);
-            io::write(out.as_bytes());
-            io::flush();
-            out.clear();
-            (is_old, is_urgent) = (false, false);
-            // drawing is work too, and points are more important
-            next_drawing = time::uptime() + 40_000_000 + 2 * (time::uptime() - now);
-        }
-        if !diver.picture().done {
-            let end = time::uptime() + PORTION;
-            diver.picture().work(&mut || time::uptime() < end && !keys.waiting());
-            is_old = true;
-        }
+struct Terminal(Keys);
+
+impl World for Terminal {
+    fn waiting(&mut self) -> bool {
+        self.0.waiting()
+    }
+
+    fn key(&mut self) -> Result<Key, String> {
+        self.0.next_key().map_err(|e| e.to_string())
+    }
+
+    fn now(&mut self) -> u64 {
+        time::uptime()
+    }
+
+    fn show(&mut self, out: &str) {
+        io::write(out.as_bytes());
+        io::flush();
     }
 }

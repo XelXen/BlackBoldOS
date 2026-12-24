@@ -8,6 +8,7 @@ mod circles;
 mod colors;
 pub mod diver;
 mod exact;
+pub mod follow;
 mod loops;
 mod number;
 mod path;

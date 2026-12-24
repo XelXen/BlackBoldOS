@@ -12,6 +12,7 @@ use std::time::Instant;
 use std::vec::Vec;
 use std::{format, println, vec};
 
+mod follow;
 mod keys;
 
 /// small and always the same numbers, see xorshift
