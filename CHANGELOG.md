@@ -2,6 +2,7 @@
 
 ## v0.3 (in progress)
 
+- Programs can use 24-bit colors. Only the one that changes is sent, so pictures take less time on a slow line
 - The terminal at the other end of the serial line can send a new size at any time, `ESC [ 8 ; rows ; columns t` like xterm. `less` and `edit` follow at once
 - When the screen gets lower, the lines that no longer fit go to the scrollback. Before they were lost
 

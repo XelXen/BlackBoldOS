@@ -1,7 +1,7 @@
 // does the terminal really show what was drawn?
 
-use rt::screen::{Screen, Style, BOLD, DIM, REVERSE, UNDERLINE};
-use term::{Color, Term};
+use rt::screen::{Color, Screen, Style, BOLD, DIM, REVERSE, UNDERLINE};
+use term::Term;
 
 /// small and always the same numbers, see xorshift
 struct Random(u64);
@@ -16,7 +16,11 @@ impl Random {
 }
 
 fn compare(screen: &Screen, term: &Term) {
-    let color = |c: Option<u8>| c.map_or(Color::DEFAULT, Color::index);
+    let color = |color| match color {
+        None => term::Color::DEFAULT,
+        Some(Color::Number(n)) => term::Color::index(n),
+        Some(Color::Mix(r, g, b)) => term::Color::rgb(r, g, b),
+    };
     let (columns, rows) = screen.size();
     for y in 0..rows {
         for x in 0..columns {
@@ -34,13 +38,20 @@ fn compare(screen: &Screen, term: &Term) {
     }
 }
 
-const STYLES: [Style; 6] = [
+const fn mixed(fg: [u8; 3], bg: [u8; 3]) -> Style {
+    Style { fg: Some(Color::Mix(fg[0], fg[1], fg[2])), bg: Some(Color::Mix(bg[0], bg[1], bg[2])), flags: 0 }
+}
+
+const STYLES: [Style; 9] = [
     Style::PLAIN,
     Style::color(2),
     Style::color(13).with(BOLD),
     Style::color(200).on(17),
     Style::PLAIN.on(236),
     Style::PLAIN.with(REVERSE | UNDERLINE),
+    mixed([255, 0, 9], [10, 99, 100]),
+    mixed([255, 0, 9], [200, 109, 90]).with(BOLD),
+    Style { bg: None, ..mixed([1, 2, 3], [0; 3]) },
 ];
 
 #[test]
@@ -106,4 +117,27 @@ fn small_changes_are_cheap() {
     // one line up, twenty lines down
     assert!(draw(101, "") < 120, "{}", draw(101, ""));
     assert!(draw(81, "") < 1000);
+}
+
+#[test]
+fn only_colors_that_change() {
+    let mut screen = Screen::new(9, 1);
+    let mut draw = |styles: &[Style]| {
+        styles.iter().enumerate().for_each(|(x, style)| screen.set(x, 0, 'x', *style));
+        let mut out = String::new();
+        screen.show(None, &mut out);
+        out.replace("\x1b[m\x1b[H\x1b[2J", "").replace("\x1b[?25l", "").replace("\x1b[", "<")
+    };
+    let (red, green, blue) = ([255, 0, 0], [0, 255, 0], [0, 0, 255]);
+    let styles = [
+        mixed(red, blue),
+        mixed(green, blue),
+        mixed(green, red),
+        mixed(green, red).with(BOLD),
+        Style::color(3),
+    ];
+    let first = "<38;2;255;0;0;48;2;0;0;255mx<38;2;0;255;0mx<48;2;255;0;0mx";
+    assert_eq!(draw(&styles[..3]), first);
+    // what is off has to be off, and there is only one way to do that
+    assert_eq!(draw(&[&styles[..], &styles[3..4]].concat()), "<1mx<;33mx<1;38;2;0;255;0;48;2;255;0;0mx");
 }
