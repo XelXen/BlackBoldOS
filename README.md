@@ -91,7 +91,7 @@ disk sync disk.img folder home                    # in: everything in that folde
 | `crates/abi` | what kernel and programs agree on: 32 syscalls, errors, flags |
 | `crates/boldfs` | the filesystem. the same code runs in the kernel, in `tools/disk` and in tests |
 | `crates/term` | the terminal emulator behind the screen |
-| `user/rt` | library for programs: files, processes, line editing, patterns, drawing |
+| `user/rt` | library for programs: files, processes, line editing, patterns, drawing, arithmetic |
 | `user/sh` `user/crisp` `user/edit` | the big programs |
 | `user/tools` | the small ones, one file each |
 | `user/selftest` | tries to break the kernel from the outside |

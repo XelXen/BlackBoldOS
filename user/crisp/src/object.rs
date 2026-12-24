@@ -3,12 +3,12 @@
 use crate::ast::Code;
 use crate::builtins::Builtin;
 use crate::lexer::decode;
-use crate::math;
 use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::{Cell, OnceCell, RefCell};
+use rt::math;
 
 #[derive(Clone)]
 pub enum Value {

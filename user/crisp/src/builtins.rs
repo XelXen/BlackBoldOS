@@ -2,12 +2,12 @@
 
 use crate::evaluator::{fail, Interp, Result, Stop};
 use crate::lexer::decode;
-use crate::math;
 use crate::object::{show_number, Value};
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::str::from_utf8;
+use rt::math;
 
 pub struct Builtin {
     pub name: &'static str,

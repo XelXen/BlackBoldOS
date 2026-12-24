@@ -11,7 +11,6 @@ pub mod builtins;
 mod collect;
 pub mod evaluator;
 pub mod lexer;
-mod math;
 pub mod object;
 pub mod parser;
 #[cfg(test)]

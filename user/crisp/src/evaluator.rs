@@ -2,7 +2,6 @@
 
 use crate::ast::{Expr, Op, Program, Stmt};
 use crate::collect::Collector;
-use crate::math;
 use crate::object::{show_number, Array, Env, Function, Str, Value};
 use alloc::boxed::Box;
 use alloc::format;
@@ -12,6 +11,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 use core::fmt::{Display, Formatter};
+use rt::math;
 
 /// everything that a program can do outside of itself
 pub trait World {

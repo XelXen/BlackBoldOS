@@ -14,6 +14,7 @@ mod heap;
 pub mod io;
 pub mod keys;
 pub mod line;
+pub mod math;
 pub mod pattern;
 pub mod process;
 pub mod screen;
