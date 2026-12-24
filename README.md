@@ -125,7 +125,7 @@ Memory: the kernel sits in the upper half (`0xffffffff80000000`), every program 
 
 Programs: round robin, a turn is 4 ms at most. The kernel itself is never interrupted by another program, so it needs few locks. Syscalls are `syscall` with the number in `rax`, see `crates/abi`.
 
-Terminal: the screen and the serial line show the same, so everything gets the size that fits on both. The kernel asks the terminal at the other end of the line for its size. That one can also send a new size at any time, like xterm does it: `ESC [ 8 ; rows ; columns t`. For programs that is one more key.
+Terminal: the screen and the serial line show the same, so everything gets the size that fits on both. The kernel asks the terminal at the other end of the line for its size. That one can also send a new size at any time, like xterm does it: `ESC [ 8 ; rows ; columns t`. For programs that is one more key. So is a click, if a program asks for them with `ESC [ ? 1000 h` and `ESC [ ? 1006 h`.
 
 BoldFS: 4 KiB blocks, inodes with direct, single and double indirect pointers (files up to 4 GiB), hard links. Changes are collected for up to a second, then written like this: file contents first, then all changed metadata into the journal with a checksum, then to its real place. After a power cut everything is as it was after the last complete round, only a file that was being written over in place can have some of its new contents already. `edit` writes a new file and swaps it in, so it's always the old text or the new one. `sync` doesn't wait for the second.
 

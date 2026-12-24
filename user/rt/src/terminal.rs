@@ -43,11 +43,13 @@ pub struct Keys {
     bytes: Vec<u8>,
     /// how many bytes to take at once
     step: usize,
+    /// one that nobody has asked for yet
+    next: Option<Key>,
 }
 
 impl Keys {
     pub fn new(fd: u32) -> Keys {
-        Keys { fd, bytes: Vec::new(), step: 1024 }
+        Keys { fd, bytes: Vec::new(), step: 1024, next: None }
     }
 
     /// never takes more than the next key. what was typed ahead after a command is
@@ -56,25 +58,54 @@ impl Keys {
         Keys { step: 1, ..Keys::new(fd) }
     }
 
-    /// is there another one already?
-    pub fn waiting(&self) -> bool {
-        !self.bytes.is_empty() || sys::poll(self.fd, 0).unwrap_or(false)
+    /// is there another one already? if not, this is a good time to show something
+    pub fn waiting(&mut self) -> bool {
+        while self.next.is_none() {
+            self.next = self.parse();
+            // more bytes don't have to be a key that anybody knows
+            if self.next.is_none() {
+                match sys::poll(self.fd, 0) {
+                    Ok(true) if self.read().is_ok() => continue,
+                    Ok(false) => break,
+                    _ => return true, // next_key says what is wrong
+                }
+            }
+        }
+        self.next.is_some() || !self.bytes.is_empty()
+    }
+
+    /// the first of those that have arrived
+    fn parse(&mut self) -> Option<Key> {
+        while let Some((key, len)) = keys::parse(&self.bytes) {
+            self.bytes.drain(..len);
+            if key.code != Code::Unknown {
+                return Some(key);
+            }
+        }
+        None
+    }
+
+    fn read(&mut self) -> Result<(), Error> {
+        let mut buf = [0; 1024];
+        match sys::read(self.fd, &mut buf[..self.step])? {
+            0 => Err(Error::Io), // the terminal belongs to someone else now
+            n => {
+                self.bytes.extend_from_slice(&buf[..n]);
+                Ok(())
+            }
+        }
     }
 
     /// waits for the next key
     pub fn next_key(&mut self) -> Result<Key, Error> {
         loop {
-            if let Some((key, len)) = keys::parse(&self.bytes) {
-                self.bytes.drain(..len);
-                match key.code {
-                    Code::Unknown => continue,
-                    Code::Size(..) => {
-                        // it has to fit on the computer's own screen too
-                        let (columns, rows) = size();
-                        return Ok(Key::new(Code::Size(columns as u16, rows as u16)));
-                    }
-                    _ => return Ok(key),
+            if let Some(mut key) = self.next.take().or_else(|| self.parse()) {
+                if let Code::Size(..) = key.code {
+                    // it has to fit on the computer's own screen too
+                    let (columns, rows) = size();
+                    key.code = Code::Size(columns as u16, rows as u16);
                 }
+                return Ok(key);
             }
             // the start of something longer comes in one go. so if nothing follows, then
             // it was only the escape key, or alt with [ or O
@@ -82,11 +113,7 @@ impl Keys {
                 self.bytes.remove(0);
                 return Ok(Key::new(Code::Escape));
             }
-            let mut buf = [0; 1024];
-            match sys::read(self.fd, &mut buf[..self.step])? {
-                0 => return Err(Error::Io), // the terminal belongs to someone else now
-                n => self.bytes.extend_from_slice(&buf[..n]),
-            }
+            self.read()?;
         }
     }
 }

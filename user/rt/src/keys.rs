@@ -23,6 +23,9 @@ pub enum Code {
     PasteEnd,
     /// the terminal has a new size, columns and rows
     Size(u16, u16),
+    /// the left button of a mouse, for programs that asked for it with ESC [ ? 1000 h and
+    /// ESC [ ? 1006 h. column and row, the first ones are 0
+    Click(u16, u16),
     Unknown,
 }
 
@@ -111,11 +114,14 @@ fn escape(bytes: &[u8]) -> Option<(Key, usize)> {
     if rest[end] == 0x1B {
         return Some((Key::new(Unknown), 2 + end)); // broken off, the next one starts here
     }
+    let is_mouse = rest[0] == b'<';
     let mut numbers = [0u16; 3];
-    for (n, text) in numbers.iter_mut().zip(rest[..end].split(|b| *b == b';')) {
+    for (n, text) in numbers.iter_mut().zip(rest[is_mouse as usize..end].split(|b| *b == b';')) {
         *n = core::str::from_utf8(text).ok().and_then(|t| t.parse().ok()).unwrap_or(0);
     }
     let code = match (rest[end], numbers[0]) {
+        (b'M', 0) if is_mouse => Click(numbers[1].saturating_sub(1), numbers[2].saturating_sub(1)),
+        _ if is_mouse => Unknown,
         (b'~', 1 | 7) => Home,
         (b'~', 2) => Insert,
         (b'~', 3) => Delete,
@@ -131,7 +137,8 @@ fn escape(bytes: &[u8]) -> Option<(Key, usize)> {
         (b'Z', _) => Tab,
         (c, _) => letter(c),
     };
-    let held = if code == Size(numbers[2], numbers[1]) { 0 } else { numbers[1].saturating_sub(1) };
+    let is_place = is_mouse || matches!(code, Size(..));
+    let held = if is_place { 0 } else { numbers[1].saturating_sub(1) };
     let shift = held & 1 != 0 || rest[end] == b'Z';
     Some((Key { code, shift, alt: held & 2 != 0, ctrl: held & 4 != 0 }, 2 + end + 1))
 }

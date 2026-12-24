@@ -87,8 +87,14 @@ fn keys_of_a_terminal() {
         assert_eq!(&bytes[len..], "\x1b[8;40;128t");
     }
     assert_eq!(key("\x1b[200~"), Key::new(Code::PasteStart));
+    // a mouse. only the left button counts, and only when it goes down
+    assert_eq!(key("\x1b[<0;239;80M"), Key::new(Code::Click(238, 79)));
+    assert_eq!(key("\x1b[<0;0;0M"), Key::new(Code::Click(0, 0)));
+    for other in ["\x1b[<0;5;5m", "\x1b[<2;5;5M", "\x1b[<64;5;5M", "\x1b[<65;5;5M", "\x1b[<35;5;5M"] {
+        assert_eq!(keys(other.as_bytes()), [Key::new(Code::Unknown)], "{other:?}");
+    }
     // not complete yet
-    for part in ["\x1b", "\x1b[", "\x1b[1;", "\x1bO"] {
+    for part in ["\x1b", "\x1b[", "\x1b[1;", "\x1bO", "\x1b[<", "\x1b[<0;5;5"] {
         assert_eq!(parse(part.as_bytes()), None, "{part:?}");
     }
     assert_eq!(parse(&"ü".as_bytes()[..1]), None);
