@@ -6,8 +6,8 @@ throws away what comes in faster than the machine takes it."""
 import codecs, os, sys, threading
 
 PLUG = b"\x1d"  # ctrl-]
-# back to the normal screen, with a cursor, without colors. for when nobody else can
-LEAVE = "\x1b[?1049l\x1b[?2004l\x1b[?25h\x1b[m"
+# back to the normal screen, with a cursor, without clicks and colors. for when nobody else can
+LEAVE = "\x1b[?1049l\x1b[?2004l\x1b[?1000l\x1b[?1006l\x1b[?25h\x1b[m"
 
 
 def raw_unix():

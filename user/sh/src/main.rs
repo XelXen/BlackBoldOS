@@ -278,8 +278,9 @@ impl Shell {
         }
         process::set_front(process::id());
         if self.status > 255 {
-            // it had no chance to clean up: leave the second screen, show the cursor
-            print!("\x1b[?1049l\x1b[?25h\x1b[m");
+            // it had no chance to clean up: leave the second screen, no marks around what is
+            // pasted, no clicks, show the cursor
+            print!("\x1b[?1049l\x1b[?2004l\x1b[?1000l\x1b[?1006l\x1b[?25h\x1b[m");
             let _ = sys::terminal(rt::sys_terminal::RAW, 0);
         }
         self.report("sh");

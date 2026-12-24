@@ -5,9 +5,9 @@
 
 Every test gets its own machine. Several run at the same time.
 """
-import argparse, concurrent.futures, pathlib, shutil, subprocess, sys, tempfile, time, traceback
+import argparse, concurrent.futures, pathlib, re, shutil, subprocess, sys, tempfile, time, traceback
 
-import build, vm
+import build, terminal, vm
 
 TESTS = {}
 # changes to the disk before the machine starts
@@ -217,6 +217,13 @@ def tools(m):
     m.wait_for("/home> ")
 
 
+def left(text):
+    """what programs have switched in the terminal and nobody has switched back. usually the
+    cursor (25) is on and everything else is off"""
+    modes = dict(re.findall(r"\x1b\[\?(\d+)([hl])", text))
+    return {mode for mode, to in modes.items() if to != ("h" if mode == "25" else "l")}
+
+
 @test
 def interrupts(m):
     boot(m)
@@ -244,12 +251,16 @@ def interrupts(m):
     m.send("cat -n\rabc\r\x04")
     m.wait_for("    1  abc\n")
     m.wait_for("/home> ")
-    # ctrl-\\ ends a program that wants to have every key
-    m.send("less welcome.txt\r")
-    m.wait_for("100%")
-    m.send("\x1c")
-    m.wait_for("sh: killed")
-    m.wait_for("/home> ")
+    # ctrl-\\ ends a program that wants to have every key. it can't clean up any more
+    for command, seen in ("less welcome.txt", "100%"), ("edit welcome.txt", "Welcome"), ("dive", "z: zoom in"):
+        m.send(command + "\r")
+        m.wait_for(seen)
+        # run.py --serial has to know how to do that too, for when it pulls the plug
+        assert left(m.output) and not left(m.output + terminal.LEAVE), (command, left(m.output + terminal.LEAVE))
+        m.send("\x1c")
+        m.wait_for("sh: killed")
+        m.wait_for("/home> ")
+        assert not left(m.output), (command, left(m.output))
 
 
 @test
