@@ -1,0 +1,16 @@
+[package]
+name = "dive"
+version = "0.2.0"
+edition = "2021"
+description = "A dive into the Mandelbrot set for BlackBoldOS, exact at any depth"
+
+# runs only on BlackBoldOS, the tests are all in the library
+[[bin]]
+name = "dive"
+test = false
+
+[dependencies]
+rt = { path = "../rt" }
+
+[dev-dependencies]
+term = { path = "../../crates/term" }

@@ -2,6 +2,7 @@
 
 ## v0.3 (in progress)
 
+- `dive`: into the Mandelbrot set, quarter by quarter, as deep as you like, and every point is right. z brings up the selector, the arrows choose, enter zooms in, tab goes back out. `dive --print` gives the numbers instead
 - Clicks are keys too, if a program asks the terminal for them with `ESC [ ? 1000 h` and `ESC [ ? 1006 h`
 - Programs can use 24-bit colors. Only the one that changes is sent, so pictures take less time on a slow line
 - The terminal at the other end of the serial line can send a new size at any time, `ESC [ 8 ; rows ; columns t` like xterm. `less` and `edit` follow at once
