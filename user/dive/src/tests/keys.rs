@@ -73,6 +73,21 @@ impl Window {
         self
     }
 
+    /// only until there is something everywhere
+    fn start(&mut self) -> &mut Window {
+        while !self.diver.picture().is_rough() {
+            let mut looks = 0..2;
+            self.diver.picture().work(&mut || looks.next().is_some());
+        }
+        self.draw();
+        self
+    }
+
+    /// the quarter with the most to see, if there is one
+    fn busiest(&mut self) -> Option<usize> {
+        self.diver.picture().busiest().map(|[right, down]| down as usize * 2 + right as usize)
+    }
+
     fn draw(&mut self) {
         let mut out = String::new();
         self.diver.draw(&mut self.screen);
@@ -114,6 +129,27 @@ impl Window {
         assert!((0..4).all(|i| same[i] == 0 || same[i] == all[i]), "{same:?} of {all:?}");
         (0..4).filter(|i| same[*i] > 0).collect()
     }
+
+    /// the quarter that is chosen as soon as the selector is there
+    fn chosen(&mut self) -> usize {
+        self.keys(ESCAPE);
+        let everything = self.points();
+        self.keys("z");
+        let bright = self.bright(&everything);
+        assert_eq!(bright.len(), 1);
+        bright[0]
+    }
+}
+
+/// all places with one, two or three digits
+fn places() -> Vec<Vec<[bool; 2]>> {
+    let mut all = vec![vec![]];
+    for i in 0..1 + 4 + 16 {
+        for n in 0..4 {
+            all.push([&all[i][..], &[[n % 2 == 1, n >= 2]]].concat());
+        }
+    }
+    all.split_off(1)
 }
 
 #[test]
@@ -188,6 +224,51 @@ fn enter_falls_as_long_as_it_is_held() {
 }
 
 #[test]
+fn it_starts_where_something_is_to_see() {
+    let mut count = 0;
+    for way in places() {
+        let mut window = Window::new(81, 31, &way);
+        // some of them are blue or black everywhere
+        let Some(quarter) = window.start().finish().busiest() else { continue };
+        assert_eq!(window.chosen(), quarter, "{way:?}");
+        for _ in 0..12 {
+            window.keys(ENTER);
+            window.now += 33;
+        }
+        let colors = window.finish().points().concat();
+        assert!(colors.iter().any(|color| *color != colors[0]), "{way:?} ends in one color");
+        // somebody can bring up the selector before anything is known, too
+        let mut window = Window::new(81, 31, &way);
+        window.keys("z");
+        assert_eq!(window.finish().chosen(), quarter, "{way:?}");
+        count += 1;
+    }
+    assert!(count > 40);
+}
+
+#[test]
+fn a_choice_stays() {
+    // everything that is to see here is on the left
+    let way = [[true, false], [true, true]];
+    let click = "\x1b[<0;50;3M\x1b[<0;50;3m";
+    for (keys, quarter) in [("", 0), (UP, 1), (DOWN, 3), (RIGHT, 3), (LEFT, 2), (click, 1)] {
+        let mut window = Window::new(60, 21, &way);
+        window.keys(&format!("z{keys}"));
+        window.finish();
+        assert_eq!((window.chosen(), window.chosen()), (quarter, quarter), "{keys:?}");
+    }
+    // and nothing moves while somebody looks at it, even if more is known in the end
+    let mut others = 0;
+    for way in places() {
+        let mut window = Window::new(81, 31, &way);
+        let quarter = window.start().chosen();
+        assert_eq!(window.finish().chosen(), quarter, "{way:?}");
+        others += window.busiest().is_some_and(|busiest| busiest != quarter) as usize;
+    }
+    assert!(others > 0);
+}
+
+#[test]
 fn clicks() {
     let mut window = Window::new(60, 21, &[]);
     let everything = window.finish().points();
@@ -242,6 +323,26 @@ fn the_way_back() {
     assert_eq!((window.diver.depth(), window.keys(TAB)), (0, Wish::Nothing));
     window.finish();
     assert_eq!(window.points(), Window::new(30, 9, &[]).finish().points());
+}
+
+#[test]
+fn it_remembers_where_it_went() {
+    let way = [[true, false], [true, true]];
+    // with a choice, with what it suggests, and before it knows anything about the place
+    for (keys, quarter) in [("z\x1b[A\r", 1), ("z\r", 0), ("", 3)] {
+        let mut window = Window::new(60, 21, &way);
+        if keys.is_empty() {
+            for code in [Code::Char('z'), Code::Enter] {
+                window.diver.key(Key::new(code), 0);
+            }
+        }
+        window.keys(keys);
+        assert_eq!(window.diver.depth(), 3);
+        for before in [quarter, 3, 1] {
+            window.keys(TAB);
+            assert_eq!(window.finish().chosen(), before, "{keys:?} at {}", window.diver.depth());
+        }
+    }
 }
 
 #[test]

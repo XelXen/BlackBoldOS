@@ -30,6 +30,8 @@ struct Step {
     colors: Option<Colors>,
     /// the chosen quarter, or the one that is chosen first: right, down
     quarter: [bool; 2],
+    /// nobody has chosen that one or seen it on a picture, so there can still be a better one
+    is_guess: bool,
 }
 
 /// a key that is held down comes again after less than this
@@ -50,13 +52,14 @@ impl Diver {
     pub fn new(columns: usize, rows: usize, way: &[[bool; 2]]) -> Diver {
         let rows = 2 * rows;
         let view = View::first(columns, rows);
-        let first = Step { view, picture: None, colors: Some(Colors::FIRST), quarter: [false; 2] };
+        let (colors, quarter) = (Some(Colors::FIRST), [false; 2]);
+        let first = Step { view, picture: None, colors, quarter, is_guess: false };
         let mut diver = Diver { columns, rows, steps: vec![first], is_choosing: false, falling: 0 };
         for quarter in way {
             let step = diver.step();
-            step.quarter = *quarter;
+            (step.quarter, step.is_guess) = (*quarter, false);
             let view = step.view.quarter(*quarter);
-            diver.steps.push(Step { view, picture: None, colors: None, quarter: *quarter });
+            diver.steps.push(Step { view, picture: None, colors: None, quarter: *quarter, is_guess: true });
         }
         diver
     }
@@ -104,6 +107,7 @@ impl Diver {
         if key.ctrl || key.alt {
             return Wish::Nothing;
         }
+        self.suggest();
         let [right, down] = self.step().quarter;
         match key.code {
             Code::Char('z' | 'Z') => {
@@ -144,20 +148,32 @@ impl Diver {
     }
 
     fn choose(&mut self, quarter: [bool; 2]) -> Wish {
-        self.step().quarter = quarter;
+        let step = self.step();
+        (step.quarter, step.is_guess) = (quarter, false);
         self.picture().put_first(quarter);
         Wish::Draw
     }
 
+    /// where the dive starts nobody has chosen a quarter, so it's the one with the most to see.
+    /// the later that is decided the more is known, but what somebody has seen has to stay
+    fn suggest(&mut self) {
+        if self.is_choosing && self.step().is_guess && self.picture().is_rough() {
+            let quarter = self.picture().busiest().unwrap_or(self.step().quarter);
+            self.choose(quarter);
+        }
+    }
+
     fn go_in(&mut self) -> Wish {
         self.is_choosing = false;
+        self.step().is_guess = false;
         let Step { quarter, colors, .. } = *self.step();
         let mut picture = self.picture().quarter(quarter);
         let colors = Colors::new(picture.numbers()).or(colors);
         // somebody who holds enter down should fall to where there is something to see
         let next = picture.busiest().unwrap_or(quarter);
         picture.put_first(next);
-        self.steps.push(Step { view: picture.view.clone(), picture: Some(picture), colors, quarter: next });
+        let view = picture.view.clone();
+        self.steps.push(Step { view, picture: Some(picture), colors, quarter: next, is_guess: false });
         if let Some(old) = self.depth().checked_sub(KEPT) {
             self.steps[old].picture = None;
         }
@@ -165,6 +181,7 @@ impl Diver {
     }
 
     pub fn draw(&mut self, screen: &mut Screen) {
+        self.suggest();
         let label = self.label();
         let (quarter, is_choosing) = (self.step().quarter, self.is_choosing);
         let picture = self.picture();
