@@ -402,8 +402,11 @@ def dive(m):
     time.sleep(0.5)
     m.receive(0)
     assert "\x1b[38;2;" in m.output and veil not in m.output
-    m.send("z")
-    m.wait_for("enter: zoom in")
+    # a button on a page can send this: whatever was going on, zoom in
+    m.send("\x1b\x1b[<0;1;1mz\r")
+    m.wait_for("tab: back out")
+    m.send("\tz")
+    m.wait_for("arrows: choose")
     assert veil in m.output
     m.send("\x1b[C\r")
     m.wait_for("1: 2 times closer")
