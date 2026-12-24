@@ -13,6 +13,7 @@ Verified in QEMU only. No real hardware tested.
 - Shell with pipes, redirects, wildcards, background programs, scripts, history and tab completion, plus 44 commands
 - `edit`: text editor with colors, selections, undo, find and replace, several files. F5 runs a Crisp program
 - `crisp`: the whole language, passes the same tests as the version in Go
+- `dive`: into the Mandelbrot set, as deep as you like, and every point is right (new, not in v0.2)
 - 1280x800 screen with anti-aliased letters and 24-bit colors, PS/2 keyboard. The serial line shows the same at the same time
 
 ## Build
@@ -60,11 +61,14 @@ Manual QEMU (Windows example):
 /home> examples/mandelbrot.crisp     what ends with .crisp or .sh just runs
 /home> crisp                         line by line, :quit leaves
 /home> grep -n sleep examples/* | sort > found.txt
+/home> dive                          z and the arrows choose a quarter, enter zooms in
 ```
 
 ![the shell and crisp](docs/shell.png)
 
 In the editor F1 shows all keys. The most important ones are what you know from elsewhere: ctrl-s saves, ctrl-z undoes, ctrl-x/c/v, ctrl-f finds, ctrl-r replaces, shift selects. When a Crisp program has a mistake the editor goes to its line.
+
+![dive, 52 steps deep](docs/dive.png)
 
 ctrl-c stops a program, `ctrl-\` also one that wants all keys for itself. shift + page up scrolls back.
 
@@ -92,7 +96,7 @@ disk sync disk.img folder home                    # in: everything in that folde
 | `crates/boldfs` | the filesystem. the same code runs in the kernel, in `tools/disk` and in tests |
 | `crates/term` | the terminal emulator behind the screen |
 | `user/rt` | library for programs: files, processes, line editing, patterns, drawing, arithmetic |
-| `user/sh` `user/crisp` `user/edit` | the big programs |
+| `user/sh` `user/crisp` `user/edit` `user/dive` | the big programs |
 | `user/tools` | the small ones, one file each |
 | `user/selftest` | tries to break the kernel from the outside |
 | `rootfs/` | files for a new disk |
@@ -129,6 +133,8 @@ Terminal: the screen and the serial line show the same, so everything gets the s
 
 BoldFS: 4 KiB blocks, inodes with direct, single and double indirect pointers (files up to 4 GiB), hard links. Changes are collected for up to a second, then written like this: file contents first, then all changed metadata into the journal with a checksum, then to its real place. After a power cut everything is as it was after the last complete round, only a file that was being written over in place can have some of its new contents already. `edit` writes a new file and swaps it in, so it's always the old text or the new one. `sync` doesn't wait for the second.
 
+`dive`: the color of a point says after how many rounds of z² + c it is at least 2 away from 0. Usual numbers have 53 bits, deep down that isn't enough, and one wrong bit can be a wrong color. So one point of a view is calculated with as many bits as it takes, and the others only remember how far away they are from it. For that 53 are enough at any depth, and as long as they are close, many rounds can be done at once. Next to each point goes a bound for how wrong it can be by now. If that is too much to be sure, this point gets all bits as well. And if a point comes back to where it was before, closely enough, then it stays inside for sure. The two loops are written in SSE2, for two points at a time.
+
 Linker aligns `.text`/`.rodata`/`.data`/`.bss` to 4 KiB pages or Limine panics (`PHDRs sharing page`). Requests (base rev 6) live in writable `.data` or the bootloader can't fill `response`. `relocation-model=static` + `code-model=kernel` avoids dynamic PHDRs.
 
 ## Test
@@ -137,16 +143,16 @@ Linker aligns `.text`/`.rodata`/`.data`/`.bss` to 4 KiB pages or Limine panics (
 python scripts/smoke.py
 ```
 
-Boots a machine for each of the 14 tests, with virtualization and without, several at once, and talks to them over the serial line: commands, typing, the PS/2 keyboard, long pastes, a new size in the middle of everything, ctrl-c, the editor, all Crisp cases, a pulled plug, a broken disk. Takes about 20 s, exits 0 on `SMOKE PASS`. `smoke.py editor` runs only that one.
+Boots a machine for each of the 15 tests, with virtualization and without, several at once, and talks to them over the serial line: commands, typing, the PS/2 keyboard, long pastes, a new size in the middle of everything, ctrl-c, the editor, a dive, all Crisp cases, a pulled plug, a broken disk. Takes about 20 s, exits 0 on `SMOKE PASS`. `smoke.py editor` runs only that one.
 
 What doesn't need a machine is tested on the host (put yours in, `rustc -vV` says it):
 
 ```
 cargo test --target x86_64-pc-windows-msvc -p boldfs -p term -p rt
-cargo test --target x86_64-pc-windows-msvc --lib -p sh -p crisp -p edit
+cargo test --target x86_64-pc-windows-msvc --lib -p sh -p crisp -p edit -p dive
 ```
 
-BoldFS gets its power cut after every single write there. The editor gets random keys, and its screen has to look the same as if it was drawn from scratch.
+BoldFS gets its power cut after every single write there. The editor gets random keys, and its screen has to look the same as if it was drawn from scratch. `dive` is compared with the simplest big numbers there are, on its way down to 560 steps, and so is how wrong it thinks it is. `-- --ignored` does that for a minute.
 
 `tests/crisp/` is a copy of the cases from the Crisp repo. New ones belong there first.
 
@@ -158,6 +164,7 @@ BoldFS gets its power cut after every single write there. The editor gets random
 - Disks: SATA (AHCI) only, and everybody waits while the disk works. File contents have no checksums.
 - PS/2 keyboard with US layout. Over the serial line you can type whatever your terminal can.
 - The font has latin, greek, cyrillic, lines and a few symbols. Every letter is one cell wide, so emoji and CJK are boxes on the screen and can look crooked over the serial line.
+- `dive` stops after 2^20 rounds, what isn't out by then is black. Around a few famous points most of a view needs that many, and it takes a minute or more until all of it is there.
 - `edit` keeps whole files in memory, 16 MiB at most. What isn't text it only shows.
 - Rebooting hangs in the firmware with WHPX, `run.py` starts QEMU again instead.
 - QEMU's own `-serial stdio` loses keys on Windows, use `run.py --serial`.

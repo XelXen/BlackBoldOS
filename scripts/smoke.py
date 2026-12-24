@@ -366,6 +366,62 @@ def editor(m):
     assert disk(m.disk, "get", "/home/welcome.txt").splitlines() == [*rest, first]
 
 
+def rounds(x, y, e, limit):
+    """the first n with |z| >= 2 after n rounds of z * z + c. c is (x + iy) * 2^-e"""
+    bits = 2 * e + 100
+    cx, cy = x << bits - e, y << bits - e
+    zx, zy = cx, cy
+    for n in range(1, limit):
+        xx, yy = zx * zx, zy * zy
+        if xx + yy >= 4 << 2 * bits:
+            return n
+        zx, zy = (xx - yy >> bits) + cx, (zx * zy >> bits - 1) + cy
+    return limit
+
+
+@test
+def dive(m):
+    """every point is right, also far below what usual numbers can say. and the keys work"""
+    boot(m)
+    m.send("dive\r")
+    m.wait_for("z: zoom in  ctrl-c: end")
+    # nothing is behind a veil as long as nobody has to choose
+    veil = "2;30;32;40m"
+    m.send("\x1b[B\r")
+    time.sleep(0.5)
+    m.receive(0)
+    assert "\x1b[38;2;" in m.output and veil not in m.output
+    m.send("z")
+    m.wait_for("enter: zoom in")
+    assert veil in m.output
+    m.send("\x1b[C\r")
+    m.wait_for("1: 2 times closer")
+    # a click, with the end of it right behind
+    m.send("\x1b[<0;5;5M\x1b[<0;5;5m")
+    m.wait_for("arrows:")
+    m.send("\x1b[8;12;50t")
+    m.wait_for("1: 2 times closer  arrows, enter, esc")
+    m.send("\r" * 30)
+    m.wait_for("times closer")
+    m.send("\x03")
+    m.wait_for("/home> ")
+    # and now the numbers
+    m.send("\x1b[8;40;128t")
+    deep = "142333344113121412112111111232441111432311131121121212111121132211211222231331112223233211"
+    for place, every in ("''", 5), (deep[:25], 5), (deep, 15):
+        start, limit, *rows = m.run(f"dive --print {place} 40 20", timeout=30).splitlines()
+        x, y, space, e = map(int, start.split())
+        assert len(rows) == 20 and all(len(row.split()) == 40 for row in rows), rows
+        points = [(x + column * space, y - row * space) for row in range(20) for column in range(40)]
+        got = [int(n) for n in " ".join(rows).split()]
+        assert len(set(got)) > 20, got[:40]
+        for i in range(0, 800, every):
+            right = rounds(*points[i], e, int(limit))
+            assert got[i] == right or points[i][1] == 0, f"{place}: point {i} has {got[i]}, not {right}"
+    for wrong in "dive 125", "dive --print 1 9", "dive --print 1 0 9":
+        assert "dive: " in m.run(wrong)
+
+
 @test
 def power_cut(m):
     """what was synced is still there, and nothing is broken"""
